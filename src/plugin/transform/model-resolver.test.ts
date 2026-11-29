@@ -9,6 +9,8 @@ import {
   resolveAntigravityGemini38FlashBackendModel,
   resolveAntigravityTieredFamilyBackendModel,
   isAntigravityTieredFamilyModel,
+  isGemini4Model,
+  isThinkingLevelModel,
 } from "./model-resolver"
 import { forgetTieredFamilies, rememberTieredFamily } from "../config/tiered-families";
 
@@ -402,6 +404,31 @@ describe("resolveAntigravityTieredFamilyBackendModel", () => {
   it("appends the selected tier to the Gemini 4 Hydrogen family including xhigh", () => {
     expect(resolveAntigravityTieredFamilyBackendModel("antigravity-gemini-4-hydrogen", "high")).toBe("gemini-4-hydrogen-high");
     expect(resolveAntigravityTieredFamilyBackendModel("antigravity-gemini-4-hydrogen", "xhigh")).toBe("gemini-4-hydrogen-xhigh");
+    expect(resolveAntigravityTieredFamilyBackendModel("antigravity-gemini-4-carbon", "medium")).toBe("gemini-4-carbon-medium");
+    expect(resolveAntigravityTieredFamilyBackendModel("antigravity-gemini-4-neon", "xhigh")).toBe("gemini-4-neon-xhigh");
+  });
+
+  it("extracts thinkingLevel for suffixed Gemini 4 models without stripping the backend id", () => {
+    const high = resolveModelWithTier("antigravity-gemini-4-hydrogen-high");
+    expect(high.actualModel).toBe("gemini-4-hydrogen-high");
+    expect(high.thinkingLevel).toBe("high");
+    expect(high.isThinkingModel).toBe(true);
+
+    const xhigh = resolveModelWithTier("antigravity-gemini-4-neon-xhigh");
+    expect(xhigh.actualModel).toBe("gemini-4-neon-xhigh");
+    expect(xhigh.thinkingLevel).toBe("xhigh");
+    expect(xhigh.isThinkingModel).toBe(true);
+
+    const unsuffixed = resolveModelWithTier("antigravity-gemini-4-carbon");
+    expect(unsuffixed.actualModel).toBe("gemini-4-carbon");
+    expect(unsuffixed.thinkingLevel).toBeUndefined();
+    expect(unsuffixed.isThinkingModel).toBe(false);
+
+    expect(isGemini4Model("antigravity-gemini-4-hydrogen")).toBe(true);
+    expect(isGemini4Model("gemini-3.8-flash")).toBe(false);
+    expect(isThinkingLevelModel("gemini-4-carbon-high")).toBe(true);
+    expect(isThinkingLevelModel("gemini-3.8-flash-high")).toBe(true);
+    expect(isThinkingLevelModel("claude-sonnet-5-5-high")).toBe(false);
   });
 
   it("ignores everything else", () => {

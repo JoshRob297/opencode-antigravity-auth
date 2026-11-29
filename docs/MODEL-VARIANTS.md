@@ -44,7 +44,23 @@ The plugin accepts different variant formats depending on the model family:
 |--------------|----------------|---------|
 | **Claude** | `thinkingConfig.thinkingBudget` | `{ "thinkingConfig": { "thinkingBudget": 8192 } }` |
 | **Gemini 3** | `thinkingLevel` | `{ "thinkingLevel": "high" }` |
+| **Gemini 4** | `thinkingLevel` | `{ "thinkingLevel": "high" }` |
 | **Gemini 2.5** | `thinkingConfig.thinkingBudget` | `{ "thinkingConfig": { "thinkingBudget": 8192 } }` |
+
+---
+
+## Gemini 4 Thinking Levels
+
+Gemini 4 backend IDs carry the thinking tier as a suffix (`gemini-4-hydrogen-high`,
+`gemini-4-neon-xhigh`, `gemini-4-carbon-medium`). The plugin maps the selected variant
+onto the suffixed backend ID and sends `thinkingConfig` with `includeThoughts: true` and
+`thinkingLevel` (`low`, `medium`, `high`, or `xhigh`), matching `agy` CLI.
+
+- A `thinkingLevel` from a variant or `providerOptions.google` takes priority over a suffix.
+- `thinkingBudget: 28672` (`GEMINI_XHIGH_THINKING_BUDGET`) maps to `-xhigh` and `thinkingLevel: "xhigh"`.
+- A legacy `thinkingBudget` does not override an explicit Gemini 4 suffix (`gemini-4-carbon-high`).
+- Claude 5.5 (`claude-sonnet-5-5-*`, `claude-opus-5-5-*`) still encodes the tier in the
+  backend id only and never receives a Gemini-style `thinkingLevel`.
 
 ---
 

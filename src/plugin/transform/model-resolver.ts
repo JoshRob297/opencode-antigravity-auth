@@ -226,7 +226,26 @@ export function resolveAntigravityGemini38FlashBackendModel(
  * 2026-10-31 on an account with the Argon grant: all three Argon tiers answer 200
  * when the suffix matches the id and the request carries the CLI User-Agent.
  */
-const TIERED_FAMILY_REGEX = /^(gemini-4-(?:argon|hydrogen|neon)|claude-(?:sonnet|opus)-5-5)(?:-(low|medium|high|xhigh|max))?$/i;
+const TIERED_FAMILY_REGEX = /^(gemini-4-(?:argon|carbon|hydrogen|neon)|claude-(?:sonnet|opus)-5-5)(?:-(low|medium|high|xhigh|max))?$/i;
+
+const GEMINI_4_MODEL_REGEX = /^gemini-4(?:[.-]|$)/i;
+const GEMINI_4_TIERED_SUFFIX_REGEX = /^gemini-4-[a-z0-9.-]+-(minimal|low|medium|high|xhigh)$/i;
+
+/**
+ * True when the model belongs to the Gemini 4 family (takes `thinkingLevel`,
+ * including `xhigh`, rather than a numeric `thinkingBudget`).
+ */
+export function isGemini4Model(model: string): boolean {
+  return GEMINI_4_MODEL_REGEX.test(model.replace(QUOTA_PREFIX_REGEX, ""));
+}
+
+/**
+ * True when the model uses string `thinkingLevel` in `generationConfig.thinkingConfig`
+ * (Gemini 3 and Gemini 4).
+ */
+export function isThinkingLevelModel(model: string): boolean {
+  return model.toLowerCase().includes("gemini-3") || isGemini4Model(model);
+}
 
 export function resolveAntigravityTieredFamilyBackendModel(
   model: string,
@@ -350,6 +369,18 @@ export function resolveModelWithTier(requestedModel: string, options: ModelResol
       return {
         actualModel: resolvedModel,
         thinkingLevel: "low",
+        isThinkingModel: true,
+        quotaPreference,
+        explicitQuota,
+      };
+    }
+    // Gemini 4 models carry their thinking level in the id suffix (`gemini-4-hydrogen-high`).
+    // Keep the backend id intact and expose the level so request.ts sends `thinkingConfig`.
+    const gemini4TierMatch = resolvedModel.match(GEMINI_4_TIERED_SUFFIX_REGEX);
+    if (gemini4TierMatch) {
+      return {
+        actualModel: resolvedModel,
+        thinkingLevel: gemini4TierMatch[1]!.toLowerCase(),
         isThinkingModel: true,
         quotaPreference,
         explicitQuota,

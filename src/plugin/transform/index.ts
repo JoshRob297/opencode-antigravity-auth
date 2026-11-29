@@ -28,6 +28,8 @@ export {
   resolveAntigravityGemini38FlashBackendModel,
   resolveAntigravityTieredFamilyBackendModel,
   isAntigravityTieredFamilyModel,
+  isGemini4Model,
+  isThinkingLevelModel,
   getModelFamily,
   MODEL_ALIASES,
   THINKING_TIER_BUDGETS,
