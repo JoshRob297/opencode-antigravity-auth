@@ -73,6 +73,8 @@ import {
   resolveAntigravityGemini38FlashBackendModel,
   resolveAntigravityTieredFamilyBackendModel,
   isAntigravityTieredFamilyModel,
+  isGemini4Model,
+  isThinkingLevelModel,
   isClaudeModel,
   isClaudeThinkingModel,
   CLAUDE_THINKING_MAX_OUTPUT_TOKENS,
@@ -1018,16 +1020,22 @@ export function prepareAntigravityRequest(
         | undefined;
       const earlyVariantConfig = extractVariantThinkingConfig(variantProviderOptions, variantGenerationConfig);
       const isGemini3Model = effectiveModel.toLowerCase().includes("gemini-3");
+      const isGemini4 = isGemini4Model(effectiveModel);
+      const usesThinkingLevel = isThinkingLevelModel(effectiveModel);
       const isTieredFamilyModel = isAntigravityTieredFamilyModel(effectiveModel);
-      if (earlyVariantConfig?.thinkingLevel && (isGemini3Model || isTieredFamilyModel)) {
-        if (isGemini3Model) {
+      if (earlyVariantConfig?.thinkingLevel && (usesThinkingLevel || isTieredFamilyModel)) {
+        if (usesThinkingLevel) {
           tierThinkingLevel = earlyVariantConfig.thinkingLevel;
           tierThinkingBudget = undefined;
         }
         tierSuffixLevel = earlyVariantConfig.thinkingLevel;
       } else if (earlyVariantConfig?.thinkingBudget) {
-        if (isGemini3Model) {
-          log.warn("[Deprecated] Using thinkingBudget for Gemini 3 model. Use thinkingLevel instead.");
+        if (isGemini4 && tierThinkingLevel && earlyVariantConfig.thinkingBudget !== GEMINI_XHIGH_THINKING_BUDGET) {
+          // The Gemini 4 level suffix is part of the selected backend ID; a legacy
+          // budget does not override it (and cannot express "xhigh").
+          log.debug(`[ThinkingResolution] ignoring thinkingBudget for ${effectiveModel}, level suffix wins`);
+        } else if (isGemini3Model || (isGemini4 && !isTieredFamilyModel)) {
+          log.warn("[Deprecated] Using thinkingBudget for Gemini 3/4 model. Use thinkingLevel instead.");
           tierThinkingLevel = earlyVariantConfig.thinkingBudget <= 8192 ? "low"
             : earlyVariantConfig.thinkingBudget <= 16384 ? "medium" : "high";
           tierSuffixLevel = tierThinkingLevel;
@@ -1045,6 +1053,9 @@ export function prepareAntigravityRequest(
                   : earlyVariantConfig.thinkingBudget <= 24576
                     ? "high"
                     : "max";
+          if (isGemini4) {
+            tierThinkingLevel = tierSuffixLevel;
+          }
           tierThinkingBudget = undefined;
         } else {
           tierThinkingBudget = earlyVariantConfig.thinkingBudget;
@@ -1178,6 +1189,13 @@ export function prepareAntigravityRequest(
           }
         }
 
+        if (isGemini4Model(effectiveModel) && !tierThinkingLevel) {
+          const suffixMatch = effectiveModel.match(/-(minimal|low|medium|high|xhigh)$/i);
+          if (suffixMatch) {
+            tierThinkingLevel = suffixMatch[1]!.toLowerCase();
+          }
+        }
+
         if (isClaude) {
           if (!requestPayload.toolConfig) {
             requestPayload.toolConfig = {};
@@ -1236,7 +1254,9 @@ export function prepareAntigravityRequest(
         } else {
           const finalThinkingConfig = resolveThinkingConfig(
             effectiveUserThinkingConfig,
-            isClaudeSonnetNonThinking ? false : (resolved.isThinkingModel ?? isThinkingCapableModel(effectiveModel)),
+            isClaudeSonnetNonThinking
+              ? false
+              : Boolean(tierThinkingLevel) || (resolved.isThinkingModel ?? isThinkingCapableModel(effectiveModel)),
             isClaude,
             hasAssistantHistory,
           );
@@ -1258,9 +1278,15 @@ export function prepareAntigravityRequest(
                   : {}),
               };
             } else if (tierThinkingLevel) {
-              // Gemini 3 uses thinkingLevel string (low/medium/high)
+              // Gemini 3/4 use a thinkingLevel string (low/medium/high, Gemini 4 also xhigh).
+              // If caller only sent thinkingBudget (e.g. OpenCode xhigh sentinel),
+              // includeThoughts was unset, so default it to true like agy CLI does.
+              const rawInclude = (rawGenerationConfig?.thinkingConfig as Record<string, unknown> | undefined)?.includeThoughts;
+              const includeThoughts =
+                earlyVariantConfig?.includeThoughts ??
+                (typeof rawInclude === "boolean" ? rawInclude : true);
               thinkingConfig = {
-                includeThoughts: normalizedThinking.includeThoughts,
+                includeThoughts,
                 thinkingLevel: tierThinkingLevel,
               };
             } else {

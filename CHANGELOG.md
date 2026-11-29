@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.9.16
+
+### Fixed
+
+- **Se filtraba `antigravity-gemini-4-hydrogen-sonar` en discovery.** En los logs y binario de
+  `agy`, `gemini-4-hydrogen-sonar` es un monitor interno de seguridad (`LLM Monitor
+  severe_internal_risks_agy` / Policy Guardian) que nunca aparece en el selector de usuario. Ademas
+  `model_discovery` solo leia la lista cruda `models`, sin reflejar `agentModelSorts`. Ahora
+  discovery usa `agentModelSorts` cuando viene en `fetchAvailableModels` y bloquea explicitamente
+  `-sonar`, `worker-agy` y `gemini-pro-orchestrator*` para comportarse como espejo estricto de
+  `agy` CLI.
+- **Gemini 4 no enviaba `thinkingConfig` en la peticion.** `request.ts` e `isThinkingCapableModel()`
+  solo reconocian `gemini-3` y `gemini-2.5`, asi que `gemini-4-hydrogen/argon/carbon/neon` salian
+  sin `thinkingConfig` (al contrario de `agy` CLI). Ahora envian `thinkingConfig: {
+  includeThoughts: true, thinkingLevel }` para `low`, `medium`, `high` y `xhigh`, sin filtrar
+  `thinkingLevel` hacia Claude 5.5.
+- **Limites desactualizados frente a la respuesta real del backend.** Se corrigio
+  `antigravity-gpt-oss-120b-medium` de `8,192` a `32,768` de salida, se agrego
+  `antigravity-gemini-4-hydrogen` (`1M / 262k`, hasta `xhigh`) al catalogo base, y se registro la
+  tabla de referencia `KNOWN_ANTIGRAVITY_MODEL_SPECS` medida en la cuenta con acceso completo
+  (`neon`, `carbon`, `argon`, `hydrogen`, `claude-*-5-5` `1M / 128k`). Los modelos con grant siguen
+  apareciendo solo cuando una cuenta activa (no suspendida) los tiene.
+- **Discovery tras conectar cuenta nueva en v2.** Al completar OAuth (`opencode auth login`),
+  el adaptador vuelve a descubrir modelos y recarga `context.model` sin requerir reinicio.
+
+### Verified
+
+- Prueba viva contra `hrjoces22`: `gemini-4-hydrogen` en `low`, `high` y `xhigh` emitio
+  `thinkingConfig` correcto y devolvio HTTP 200 con `thoughtsTokenCount` medido (`122`, `109`,
+  `233` tokens).
+- Discovery vivo sobre el pool activo (`florecitadelcampo.gtz`, `hrjoces22`): cero modelos
+  espurios (`-sonar` ausente), cuentas suspendidas excluidas.
+- Tests: 53 suites, 1,275 pass, 25 todo.
+
 ## 2.9.15
 
 ### Added

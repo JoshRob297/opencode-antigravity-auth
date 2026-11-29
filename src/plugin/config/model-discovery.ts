@@ -1,7 +1,11 @@
 import type { OpencodeModelDefinition, OpencodeModelDefinitions, ModelVariant } from "./models";
 import { compareTiers, groupTieredFamilies, rememberTieredFamily } from "./tiered-families.js"
-import { GEMINI_XHIGH_THINKING_BUDGET, OPENCODE_WHITELIST_MODELS } from "./models";
-import { fetchAvailableModels } from "../quota";
+import {
+  GEMINI_XHIGH_THINKING_BUDGET,
+  KNOWN_ANTIGRAVITY_MODEL_SPECS,
+  OPENCODE_WHITELIST_MODELS,
+} from "./models";
+import { fetchAvailableModels, type FetchAvailableModelsResponse } from "../quota";
 import { createLogger } from "../logger";
 
 const log = createLogger("model-discovery");
@@ -94,6 +98,9 @@ export const DISCOVERY_DENYLIST: RegExp[] = [
   /^tab_/i, // internal tab preview models
   /-image/i, // image output needs capabilities this catalog does not declare
   /-disabled$/i, // entitlement placeholder: listed for accounts that cannot use the model (404 NOT_FOUND)
+  /-sonar$/i, // internal Policy Guardian / Beyond monitor (severe_internal_risks_agy), never user-selectable in agy
+  /worker-agy$/i, // internal orchestrator worker model, not user-selectable in agy
+  /^gemini-pro-orchestrator/i, // internal multi-agent orchestrator aliases, not standard chat models
   /^gemini-3\.6-flash/i, // 404 NOT_FOUND
   /^gemini-3\.1-pro/i, // 404 NOT_FOUND
   /^gemini-pro-agent$/i, // 404 NOT_FOUND
@@ -168,7 +175,7 @@ export function isCoveredByCuratedCatalog(id: string): boolean {
 }
 
 const CLAUDE_LIMIT = { context: 200000, output: 64000 };
-const GPT_OSS_LIMIT = { context: 131072, output: 8192 };
+const GPT_OSS_LIMIT = { context: 131072, output: 32768 };
 const GEMINI_LIMIT = { context: 1048576, output: 65536 };
 
 const MODALITIES = { input: ["text", "image", "pdf"] as const, output: ["text"] as const };
@@ -267,12 +274,15 @@ export function buildDiscoveredModelDefinition(
   const output = Number.isFinite(metadata?.maxOutputTokens) && (metadata!.maxOutputTokens as number) > 0
     ? (metadata!.maxOutputTokens as number)
     : undefined;
+  const known =
+    KNOWN_ANTIGRAVITY_MODEL_SPECS[familyIdOf(lower)] ??
+    KNOWN_ANTIGRAVITY_MODEL_SPECS[lower];
 
   const definition: OpencodeModelDefinition = {
-    name: displayNameForModelId(id),
+    name: known?.displayName ?? displayNameForModelId(id),
     limit: {
-      context: context ?? (isClaude ? CLAUDE_LIMIT.context : isGptOss ? GPT_OSS_LIMIT.context : GEMINI_LIMIT.context),
-      output: output ?? (isClaude ? CLAUDE_LIMIT.output : isGptOss ? GPT_OSS_LIMIT.output : GEMINI_LIMIT.output),
+      context: context ?? known?.limit.context ?? (isClaude ? CLAUDE_LIMIT.context : isGptOss ? GPT_OSS_LIMIT.context : GEMINI_LIMIT.context),
+      output: output ?? known?.limit.output ?? (isClaude ? CLAUDE_LIMIT.output : isGptOss ? GPT_OSS_LIMIT.output : GEMINI_LIMIT.output),
     },
     modalities: { input: [...MODALITIES.input], output: [...MODALITIES.output] },
   };
@@ -414,6 +424,62 @@ export function buildDiscoveredModels(
 }
 
 /**
+ * Mirrors what `agy` CLI actually exposes in its model selector.
+ *
+ * `fetchAvailableModels` returns every backend deployment in `models` (including
+ * internal safety monitors such as `gemini-4-hydrogen-sonar`, orchestrator
+ * workers, tab autocomplete and legacy 2.5/3.x utility ids). When the backend
+ * includes `agentModelSorts`, only ids present there are selectable in `agy`
+ * CLI — everything else is internal and must stay hidden to keep traffic looking
+ * like the official client.
+ */
+export function extractSelectableCatalog(
+  response: FetchAvailableModelsResponse | undefined | null,
+): { ids: string[]; metadata: Record<string, DiscoveredModelMetadata> } {
+  const rawModels = response?.models ?? {};
+  const normalizedModels: Record<string, (typeof rawModels)[string]> = {};
+  const metadata: Record<string, DiscoveredModelMetadata> = {};
+  let hasQuotaInfo = false;
+
+  for (const [rawId, entry] of Object.entries(rawModels)) {
+    const id = typeof rawId === "string" ? rawId.trim().toLowerCase() : "";
+    if (!id || !entry) continue;
+    normalizedModels[id] = entry;
+    if (entry.quotaInfo) hasQuotaInfo = true;
+    if (entry.maxTokens || entry.maxOutputTokens) {
+      metadata[id] = { maxTokens: entry.maxTokens, maxOutputTokens: entry.maxOutputTokens };
+    }
+  }
+
+  const sortedIds = (response?.agentModelSorts ?? [])
+    .flatMap((sort) => (sort.groups ?? []).flatMap((group) => group.modelIds ?? []))
+    .map((rawId) => (typeof rawId === "string" ? rawId.trim().toLowerCase() : ""))
+    .filter(Boolean);
+
+  // Use the CLI selector list when the backend provides it; otherwise fall back
+  // to the full `models` map (tests and older payloads omit `agentModelSorts`).
+  const candidateIds = sortedIds.length > 0 ? sortedIds : Object.keys(normalizedModels);
+
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const id of candidateIds) {
+    if (seen.has(id)) continue;
+    if (DISCOVERY_DENYLIST.some((pattern) => pattern.test(id))) continue;
+    const entry = normalizedModels[id];
+    if (sortedIds.length > 0 && Object.keys(normalizedModels).length > 0 && !entry) {
+      continue;
+    }
+    if (hasQuotaInfo && entry && !entry.quotaInfo) {
+      continue;
+    }
+    seen.add(id);
+    ids.push(id);
+  }
+
+  return { ids, metadata };
+}
+
+/**
  * Best-effort catalog lookup for a single account. Never throws: discovery is an
  * enhancement, so any failure (network, auth, backend change) degrades to the
  * curated catalog.
@@ -425,16 +491,8 @@ export async function collectDiscoveredModels(
   if (!accessToken) return {};
   try {
     const response = await fetchAvailableModels(accessToken, projectId);
-    const models = (response?.models ?? {}) as Record<string, DiscoveredModelMetadata | undefined>;
-    const metadata: Record<string, DiscoveredModelMetadata> = {};
-    for (const [id, entry] of Object.entries(models)) {
-      if (!entry) continue;
-      metadata[id.trim().toLowerCase()] = {
-        maxTokens: entry.maxTokens,
-        maxOutputTokens: entry.maxOutputTokens,
-      };
-    }
-    const discovered = buildDiscoveredModels(Object.keys(models), metadata);
+    const { ids, metadata } = extractSelectableCatalog(response);
+    const discovered = buildDiscoveredModels(ids, metadata);
     const count = Object.keys(discovered).length;
     if (count > 0) {
       log.info(`Discovered ${count} extra model(s) for this account: ${Object.keys(discovered).join(", ")}`);
@@ -467,13 +525,13 @@ export async function collectDiscoveredModelsFromPool(
     if (!account.accessToken) continue;
     try {
       const response = await fetchAvailableModels(account.accessToken, account.projectId);
-      const models = (response?.models ?? {}) as Record<string, DiscoveredModelMetadata | undefined>;
-      for (const [rawId, entry] of Object.entries(models)) {
-        const id = typeof rawId === "string" ? rawId.trim().toLowerCase() : "";
-        if (!id) continue;
+      const { ids, metadata } = extractSelectableCatalog(response);
+      for (const id of ids) {
         mergedIds.add(id);
-        if (entry && !mergedMetadata[id]) {
-          mergedMetadata[id] = { maxTokens: entry.maxTokens, maxOutputTokens: entry.maxOutputTokens };
+      }
+      for (const [id, entry] of Object.entries(metadata)) {
+        if (!mergedMetadata[id]) {
+          mergedMetadata[id] = entry;
         }
       }
     } catch (error) {

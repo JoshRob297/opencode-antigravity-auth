@@ -93,12 +93,32 @@ export interface CloudCodeQuotaSummaryResponse {
 }
 
 export interface FetchAvailableModelsResponse {
+  defaultAgentModelId?: string;
+  agentModelSorts?: Array<{
+    displayName?: string;
+    groups?: Array<{
+      modelIds?: string[];
+    }>;
+  }>;
+  groupedModels?: Record<
+    string,
+    {
+      displayName?: string;
+      supportedThinkingLevels?: Array<{
+        thinkingSuffix?: string;
+        thinkingDisplayName?: string;
+      }>;
+    }
+  >;
+  tieredModelIds?: Record<string, string[]>;
   models?: Record<
     string,
     {
       displayName?: string;
       model?: string;
       modelName?: string;
+      maxTokens?: number;
+      maxOutputTokens?: number;
       quotaInfo?: {
         remainingFraction?: number;
         resetTime?: string;

@@ -133,10 +133,12 @@ The web changelog is not the source of truth for this: at 2026-11-08 it document
 | Claude Sonnet 4.6 | `claude-sonnet-4-6` | Anthropic | Verified, retiring: on an account with the 5.5 grant it answers `200` with "Claude Sonnet 4.6 is no longer available. Please switch to Claude Sonnet 5.5." |
 | Claude Opus 4.6 Thinking | `claude-opus-4-6-thinking` | Anthropic | Verified, retiring with the same notice |
 | Gemini 3.8 Flash (Low / Medium / High) | `gemini-3.8-flash-{low,medium,high}` | Google | Verified |
-| GPT-OSS 120B Medium | `gpt-oss-120b-medium` | Other | Verified |
-| Gemini 4 (Argon) | `gemini-4-argon-{low,medium,high}` | Google | Grant is **per account**, not by plan name: measured 2026-10-31, a `free-tier` account received the real ids plus its own `Gemini 4 Argon` weekly bucket, while other accounts only get `gemini-4-argon-disabled` (no `quotaInfo`, `404` on the real id). Requires the CLI User-Agent. Registered by `model_discovery` as one model with tier variants. |
-| Gemini 4 (Hydrogen) | `gemini-4-hydrogen-{low,medium,high}` | Google | Verified 2026-11-27: `agy` 1.5.18 serves `gemini-4-hydrogen-high` with the CLI signature, and the plugin gets `200` with `modelVersion: gemini-4-hydrogen` on the same body shape. Same per-account grant model as Argon. |
-| Claude Sonnet / Opus 5.5 | `claude-sonnet-5-5-{low,medium,high}`, `claude-opus-5-5-{low,medium,high}` | Anthropic (Vertex) | Same per-account grant. Works with the generic UA. Reports 1M context / 128k output. Free accounts answer `404`; they keep Claude 4.6 quota. |
+| GPT-OSS 120B Medium | `gpt-oss-120b-medium` | Other | Verified (`131,072` / `32,768` tokens) |
+| Gemini 4 (Argon) | `gemini-4-argon-{low,medium,high}` | Google | Grant is **per account**, not by plan name: `1,048,576` / `65,536` tokens, own weekly bucket (`gemini-argon-wtu-weekly`). Requires the CLI User-Agent. |
+| Gemini 4 (Hydrogen) | `gemini-4-hydrogen-{low,medium,high,xhigh}` | Google | Universal `agy` default (`1,048,576` / `262,144` tokens). Verified with `thinkingConfig` across `low`/`high`/`xhigh` (`includeThoughts: true`, `thinkingLevel`). `gemini-4-hydrogen-sonar` is an internal Policy Guardian monitor (`severe_internal_risks_agy`), absent from `agentModelSorts` and blocked from user discovery. |
+| Gemini 4 (Carbon) | `gemini-4-carbon-{low,medium,high}` | Google | Observed in `agentModelSorts` / `groupedModels` on full-entitlement accounts (`1,048,576` / `262,144` tokens); `-disabled` on regular consumer accounts. |
+| Gemini 4 (Neon) | `gemini-4-neon-{low,medium,high,xhigh}` | Google | Observed in `agentModelSorts` / `groupedModels` on full-entitlement accounts (`1,048,576` / `262,144` tokens); `-disabled` on regular consumer accounts. |
+| Claude Sonnet / Opus 5.5 | `claude-sonnet-5-5-{low,medium,high}`, `claude-opus-5-5-{low,medium,high}` | Anthropic (Vertex) | Per-account grant (`1,000,000` / `128,000` tokens). Non-entitled accounts keep Claude 4.6 quota. |
 
 > Gemini 3.7 Flash, 3.6 Flash and 3.1 Pro were reachable from consumer plans until **2026-10-13**, when they moved to Ultra / Enterprise-only. Their backend resolvers are retained for future / Enterprise use but they are no longer registered as selectable models.
 
@@ -710,6 +712,7 @@ The following Anthropic/Vertex AI features are **NOT supported**:
 
 ## Changelog
 
+- **2026-11-29**: Mirrored `agy` CLI selectable inventory (`agentModelSorts` / `groupedModels`), excluded internal monitor/worker/orchestrator ids (`gemini-4-hydrogen-sonar`, `gemini-flash-worker-agy`, `gemini-pro-orchestrator*`), updated measured token limits (`1M/262k` for Hydrogen/Carbon/Neon, `1M/128k` for Claude 5.5, `131k/32k` for GPT-OSS 120B), and added Gemini 4 `thinkingConfig.thinkingLevel` emission.
 - **2026-11-27**: Verified against an authenticated `agy` 1.5.18 capture. CLI signature moved to `1.5.18` / `cl=1030252320` with a version-to-build table, `requestId` documented in the CLI shape, headers section corrected (no `x-goog-*`/`Client-Metadata` on inference), Hydrogen added.
 - **2025-12-14**: Added function calling quirks, JSON Schema support matrix, tool name rules
 - **2025-12-13**: Initial specification based on direct API testing

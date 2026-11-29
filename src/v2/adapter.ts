@@ -1307,6 +1307,42 @@ export async function setupV2(context: V2Context): Promise<CleanupFunction | voi
     });
   }
 
+  let discoveredModels: OpencodeModelDefinitions = {};
+  const refreshDiscoveredModels = async (): Promise<void> => {
+    if (!config.model_discovery) return;
+    try {
+      const storage = await loadAccounts();
+      const pool = (storage?.accounts ?? []).filter(
+        (account) =>
+          account?.refreshToken &&
+          account.enabled !== false &&
+          account.suspended !== true &&
+          !account.verificationRequired,
+      );
+      const resolved = await Promise.all(
+        pool.map(async (account) => {
+          try {
+            const accessToken = await getAccessToken(account);
+            if (!accessToken) return null;
+            return {
+              accessToken,
+              projectId: account.managedProjectId || account.projectId,
+            };
+          } catch {
+            return null;
+          }
+        }),
+      );
+      discoveredModels = await collectDiscoveredModelsFromPool(
+        resolved.filter((entry): entry is { accessToken: string; projectId: string | undefined } => entry !== null),
+      );
+    } catch (error) {
+      log.warn(
+        `[v2] Model discovery failed, keeping the curated catalog: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  };
+
   // 1.5 Integration registration: exposes the Antigravity Google OAuth method in
   // OpenCode v2 (`opencode auth login` / TUI connect) and persists every newly
   // authorized account into the plugin's multi-account pool so rotation picks it up.
@@ -1373,6 +1409,11 @@ export async function setupV2(context: V2Context): Promise<CleanupFunction | voi
                 log.warn(`Failed to persist Antigravity account: ${e instanceof Error ? e.message : String(e)}`);
               });
 
+              if (config.model_discovery) {
+                await refreshDiscoveredModels();
+                await context.model?.reload?.().catch(() => {});
+              }
+
               const parts = parseRefreshParts(result.refresh);
               return {
                 type: "oauth" as const,
@@ -1424,34 +1465,7 @@ export async function setupV2(context: V2Context): Promise<CleanupFunction | voi
   // rotation (per-account model catalog) keeps the request on the account that
   // can serve it. Best-effort: any failure keeps the curated catalog, and a
   // failed startup must never break the provider.
-  let discoveredModels: OpencodeModelDefinitions = {};
-  if (config.model_discovery) {
-    try {
-      const storage = await loadAccounts();
-      const pool = (storage?.accounts ?? []).filter((account) => account?.refreshToken && account.enabled !== false);
-      const resolved = await Promise.all(
-        pool.map(async (account) => {
-          try {
-            const accessToken = await getAccessToken(account);
-            if (!accessToken) return null;
-            return {
-              accessToken,
-              projectId: account.managedProjectId || account.projectId,
-            };
-          } catch {
-            return null;
-          }
-        }),
-      );
-      discoveredModels = await collectDiscoveredModelsFromPool(
-        resolved.filter((entry): entry is { accessToken: string; projectId: string | undefined } => entry !== null),
-      );
-    } catch (error) {
-      log.warn(
-        `[v2] Model discovery failed, keeping the curated catalog: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-  }
+  await refreshDiscoveredModels();
 
   // 2. Model catalog transforms in OpenCode v2.
   // The v2 ModelEditor exposes only list/get/update/remove/default/provider.

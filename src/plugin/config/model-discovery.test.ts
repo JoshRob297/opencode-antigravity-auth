@@ -73,25 +73,32 @@ describe("model discovery is forward-only", () => {
     expect(buildDiscoveredModels(["gemini-4-argon"])["antigravity-gemini-4-argon"]).toBeDefined();
   });
 
-  it("groups the Gemini 4 Hydrogen family and exposes xhigh above high", () => {
-    // The official CLI ships Hydrogen as Low|Medium|High|XHigh. OpenCode's
-    // ModelThinkingLevel has no `xhigh`, so xhigh is declared via a dedicated
-    // thinkingBudget and mapped back to `-xhigh` in the request resolver.
+  it("groups discovered Gemini 4 families with xhigh while skipping curated Hydrogen", () => {
+    // Hydrogen is now in OPENCODE_MODEL_DEFINITIONS, so discovery skips it to
+    // avoid duplicating a curated entry. Newer grant-gated families like Neon
+    // still surface dynamically with xhigh above high.
     expect(isDiscoverableModelId("gemini-4-hydrogen-xhigh")).toBe(true);
+    expect(isDiscoverableModelId("gemini-4-neon-xhigh")).toBe(true);
     expect(isDiscoverableModelId("gemini-4-carbon-high")).toBe(true);
 
     const discovered = buildDiscoveredModels([
-      "gemini-4-hydrogen-xhigh",
       "gemini-4-hydrogen-low",
-      "gemini-4-hydrogen-medium",
       "gemini-4-hydrogen-high",
+      "gemini-4-neon-xhigh",
+      "gemini-4-neon-low",
+      "gemini-4-neon-medium",
+      "gemini-4-neon-high",
     ]);
 
-    expect(Object.keys(discovered)).toEqual(["antigravity-gemini-4-hydrogen"]);
-    const variants = discovered["antigravity-gemini-4-hydrogen"]!.variants!;
+    expect(Object.keys(discovered)).toEqual(["antigravity-gemini-4-neon"]);
+    const variants = discovered["antigravity-gemini-4-neon"]!.variants!;
     expect(Object.keys(variants)).toEqual(["low", "medium", "high", "xhigh"]);
     expect(variants.xhigh).toEqual({
       thinkingConfig: { thinkingBudget: GEMINI_XHIGH_THINKING_BUDGET },
+    });
+    expect(discovered["antigravity-gemini-4-neon"]!.limit).toEqual({
+      context: 1048576,
+      output: 262144,
     });
   });
 
@@ -111,36 +118,44 @@ describe("model discovery is forward-only", () => {
     expect(isCoveredByCuratedCatalog("gemini-3.8-flash-tiered-high")).toBe(true);
     expect(isCoveredByCuratedCatalog("gemini-3.8-flash-high-tiered")).toBe(true);
     expect(isCoveredByCuratedCatalog("gpt-oss-120b-medium")).toBe(true);
-    expect(isCoveredByCuratedCatalog("gemini-4-hydrogen-tiered-high")).toBe(false);
+    expect(isCoveredByCuratedCatalog("gemini-4-hydrogen-tiered-high")).toBe(true);
+    expect(isCoveredByCuratedCatalog("gemini-4-neon-tiered-high")).toBe(false);
   });
 
-  it("collapses -tiered variants into a single Hydrogen entry without duplicating -tiered", () => {
+  it("collapses -tiered variants into one Neon entry and blocks internal sonar/worker/orchestrator ids", () => {
     const discovered = buildDiscoveredModels([
-      "gemini-4-hydrogen-low",
-      "gemini-4-hydrogen-medium",
-      "gemini-4-hydrogen-high",
-      "gemini-4-hydrogen-xhigh",
-      "gemini-4-hydrogen-tiered-high",
-      "gemini-4-hydrogen-tiered-xhigh",
-      "gemini-4-hydrogen-high-tiered",
+      "gemini-4-neon-low",
+      "gemini-4-neon-medium",
+      "gemini-4-neon-high",
+      "gemini-4-neon-xhigh",
+      "gemini-4-neon-tiered-high",
+      "gemini-4-neon-tiered-xhigh",
+      "gemini-4-neon-high-tiered",
       "gemini-4-hydrogen-sonar",
+      "gemini-flash-worker-agy",
+      "gemini-pro-orchestrator",
+      "gemini-pro-orchestrator-neon",
+      "gemini-pro-orchestrator-argon",
       "gemini-3.8-flash-tiered",
       "gemini-3.8-flash-tiered-high",
     ]);
 
-    expect(discovered["antigravity-gemini-4-hydrogen-tiered"]).toBeUndefined();
+    expect(discovered["antigravity-gemini-4-neon-tiered"]).toBeUndefined();
+    expect(discovered["antigravity-gemini-4-hydrogen-sonar"]).toBeUndefined();
+    expect(discovered["antigravity-gemini-flash-worker-agy"]).toBeUndefined();
+    expect(discovered["antigravity-gemini-pro-orchestrator"]).toBeUndefined();
     expect(discovered["antigravity-gemini-3.8-flash"]).toBeUndefined();
     expect(discovered["antigravity-gemini-3.8-flash-tiered"]).toBeUndefined();
-    expect(Object.keys(discovered).sort()).toEqual([
-      "antigravity-gemini-4-hydrogen",
-      "antigravity-gemini-4-hydrogen-sonar",
-    ]);
-    expect(Object.keys(discovered["antigravity-gemini-4-hydrogen"]!.variants!)).toEqual([
+    expect(Object.keys(discovered)).toEqual(["antigravity-gemini-4-neon"]);
+    expect(Object.keys(discovered["antigravity-gemini-4-neon"]!.variants!)).toEqual([
       "low",
       "medium",
       "high",
       "xhigh",
     ]);
+    expect(isDiscoverableModelId("gemini-4-hydrogen-sonar")).toBe(false);
+    expect(isDiscoverableModelId("gemini-flash-worker-agy")).toBe(false);
+    expect(isDiscoverableModelId("gemini-pro-orchestrator-neon")).toBe(false);
     forgetTieredFamilies();
   });
 
@@ -163,7 +178,7 @@ describe("model discovery is forward-only", () => {
       "antigravity-claude-sonnet-5-5",
     ]);
     expect(discovered["antigravity-claude-opus-5-5"]!.name).toBe("Claude Opus 5.5 (Antigravity)");
-    expect(discovered["antigravity-claude-opus-5-5"]!.limit).toEqual({ context: 200000, output: 64000 });
+    expect(discovered["antigravity-claude-opus-5-5"]!.limit).toEqual({ context: 1000000, output: 128000 });
     expect(discovered["antigravity-claude-opus-5-5"]!.variants).toEqual({
       max: { thinkingConfig: { thinkingBudget: 32768 } },
     });
@@ -280,7 +295,7 @@ describe("model discovery definitions", () => {
 
   it("gives GPT-OSS ids its own limits and no variants", () => {
     const def = buildDiscoveredModelDefinition("gpt-oss-120b-medium");
-    expect(def.limit).toEqual({ context: 131072, output: 8192 });
+    expect(def.limit).toEqual({ context: 131072, output: 32768 });
     expect(def.variants).toBeUndefined();
   });
 
@@ -318,6 +333,123 @@ describe("collectDiscoveredModels", () => {
   it("does nothing without an access token", async () => {
     await expect(collectDiscoveredModels("")).resolves.toEqual({});
     expect(fetchAvailableModels).not.toHaveBeenCalled();
+  });
+
+  it("mirrors agy agentModelSorts and drops internal monitor/worker/orchestrator ids", async () => {
+    vi.mocked(fetchAvailableModels).mockResolvedValue({
+      agentModelSorts: [
+        {
+          displayName: "Recommended",
+          groups: [
+            {
+              modelIds: [
+                "gemini-4-neon-high",
+                "gemini-4-neon-xhigh",
+                "gemini-4-neon-medium",
+                "gemini-4-neon-low",
+                "gemini-4-carbon-high",
+                "gemini-4-carbon-medium",
+                "gemini-4-carbon-low",
+                "gemini-4-argon-high",
+                "gemini-4-argon-medium",
+                "gemini-4-argon-low",
+                "gemini-4-hydrogen-high",
+                "gemini-4-hydrogen-xhigh",
+                "gemini-pro-orchestrator-neon",
+                "gemini-pro-orchestrator",
+                "gemini-3.8-flash-high",
+                "claude-opus-5-5-low",
+                "claude-opus-5-5-high",
+                "claude-sonnet-5-5-low",
+                "claude-sonnet-5-5-high",
+                "gpt-oss-120b-medium",
+              ],
+            },
+          ],
+        },
+      ],
+      models: {
+        "gemini-4-neon-high": { maxTokens: 1048576, maxOutputTokens: 262144, quotaInfo: { remainingFraction: 1 } },
+        "gemini-4-neon-xhigh": { maxTokens: 1048576, maxOutputTokens: 262144, quotaInfo: { remainingFraction: 1 } },
+        "gemini-4-neon-medium": { maxTokens: 1048576, maxOutputTokens: 262144, quotaInfo: { remainingFraction: 1 } },
+        "gemini-4-neon-low": { maxTokens: 1048576, maxOutputTokens: 262144, quotaInfo: { remainingFraction: 1 } },
+        "gemini-4-carbon-high": { maxTokens: 1048576, maxOutputTokens: 262144, quotaInfo: { remainingFraction: 1 } },
+        "gemini-4-carbon-medium": { maxTokens: 1048576, maxOutputTokens: 262144, quotaInfo: { remainingFraction: 1 } },
+        "gemini-4-carbon-low": { maxTokens: 1048576, maxOutputTokens: 262144, quotaInfo: { remainingFraction: 1 } },
+        "gemini-4-argon-high": { maxTokens: 1048576, maxOutputTokens: 65536, quotaInfo: { remainingFraction: 1 } },
+        "gemini-4-argon-medium": { maxTokens: 1048576, maxOutputTokens: 65536, quotaInfo: { remainingFraction: 1 } },
+        "gemini-4-argon-low": { maxTokens: 1048576, maxOutputTokens: 65536, quotaInfo: { remainingFraction: 1 } },
+        "gemini-4-hydrogen-high": { maxTokens: 1048576, maxOutputTokens: 262144, quotaInfo: { remainingFraction: 1 } },
+        "gemini-4-hydrogen-xhigh": { maxTokens: 1048576, maxOutputTokens: 262144, quotaInfo: { remainingFraction: 1 } },
+        "gemini-4-hydrogen-sonar": { maxTokens: 1048576, maxOutputTokens: 65536, quotaInfo: { remainingFraction: 1 } },
+        "gemini-flash-worker-agy": { maxTokens: 1048576, maxOutputTokens: 262144, quotaInfo: { remainingFraction: 1 } },
+        "gemini-pro-orchestrator-neon": { maxTokens: 1048576, maxOutputTokens: 262144, quotaInfo: { remainingFraction: 1 } },
+        "gemini-pro-orchestrator": { maxTokens: 1048576, maxOutputTokens: 262144, quotaInfo: { remainingFraction: 1 } },
+        "gemini-3.8-flash-high": { maxTokens: 1048576, maxOutputTokens: 65536, quotaInfo: { remainingFraction: 1 } },
+        "claude-opus-5-5-low": { maxTokens: 1000000, maxOutputTokens: 128000, quotaInfo: { remainingFraction: 1 } },
+        "claude-opus-5-5-high": { maxTokens: 1000000, maxOutputTokens: 128000, quotaInfo: { remainingFraction: 1 } },
+        "claude-sonnet-5-5-low": { maxTokens: 1000000, maxOutputTokens: 128000, quotaInfo: { remainingFraction: 1 } },
+        "claude-sonnet-5-5-high": { maxTokens: 1000000, maxOutputTokens: 128000, quotaInfo: { remainingFraction: 1 } },
+        "gpt-oss-120b-medium": { maxTokens: 131072, maxOutputTokens: 32768, quotaInfo: { remainingFraction: 1 } },
+      },
+    } as never);
+
+    const discovered = await collectDiscoveredModels("token", "project");
+    expect(Object.keys(discovered).sort()).toEqual([
+      "antigravity-claude-opus-5-5",
+      "antigravity-claude-sonnet-5-5",
+      "antigravity-gemini-4-argon",
+      "antigravity-gemini-4-carbon",
+      "antigravity-gemini-4-neon",
+    ]);
+    expect(discovered["antigravity-gemini-4-neon"]?.limit).toEqual({ context: 1048576, output: 262144 });
+    expect(Object.keys(discovered["antigravity-gemini-4-neon"]?.variants ?? {})).toEqual([
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+    ]);
+    expect(discovered["antigravity-claude-opus-5-5"]?.limit).toEqual({ context: 1000000, output: 128000 });
+    forgetTieredFamilies();
+  });
+
+  it("discovers nothing extra for a consumer pool when disabled placeholders and sonar are present", async () => {
+    vi.mocked(fetchAvailableModels).mockResolvedValue({
+      agentModelSorts: [
+        {
+          displayName: "Recommended",
+          groups: [
+            {
+              modelIds: [
+                "gemini-4-hydrogen-high",
+                "gemini-4-hydrogen-xhigh",
+                "gemini-3.8-flash-high",
+                "claude-sonnet-4-6",
+                "claude-opus-4-6-thinking",
+                "gpt-oss-120b-medium",
+                "gemini-4-carbon-disabled",
+                "gemini-4-argon-disabled",
+                "gemini-4-neon-disabled",
+              ],
+            },
+          ],
+        },
+      ],
+      models: {
+        "gemini-4-hydrogen-high": { quotaInfo: { remainingFraction: 0.9 } },
+        "gemini-4-hydrogen-xhigh": { quotaInfo: { remainingFraction: 0.9 } },
+        "gemini-4-hydrogen-sonar": { quotaInfo: { remainingFraction: 0.9 } },
+        "gemini-3.8-flash-high": { quotaInfo: { remainingFraction: 0.9 } },
+        "claude-sonnet-4-6": { quotaInfo: { remainingFraction: 1 } },
+        "claude-opus-4-6-thinking": { quotaInfo: { remainingFraction: 1 } },
+        "gpt-oss-120b-medium": { quotaInfo: { remainingFraction: 1 } },
+        "gemini-4-carbon-disabled": {},
+        "gemini-4-argon-disabled": {},
+        "gemini-4-neon-disabled": {},
+      },
+    } as never);
+
+    await expect(collectDiscoveredModels("token", "project")).resolves.toEqual({});
   });
 });
 

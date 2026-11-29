@@ -46,6 +46,17 @@ const DEFAULT_MODALITIES: ModelModalities = {
 };
 
 export const OPENCODE_MODEL_DEFINITIONS: OpencodeModelDefinitions = {
+  "antigravity-gemini-4-hydrogen": {
+    name: "Gemini 4 Hydrogen (Antigravity)",
+    limit: { context: 1048576, output: 262144 },
+    modalities: DEFAULT_MODALITIES,
+    variants: {
+      low: { thinkingLevel: "low" },
+      medium: { thinkingLevel: "medium" },
+      high: { thinkingLevel: "high" },
+      xhigh: { thinkingConfig: { thinkingBudget: GEMINI_XHIGH_THINKING_BUDGET } },
+    },
+  },
   "antigravity-gemini-3.8-flash": {
     name: "Gemini 3.8 Flash (Antigravity)",
     limit: { context: 1048576, output: 65536 },
@@ -79,8 +90,75 @@ export const OPENCODE_MODEL_DEFINITIONS: OpencodeModelDefinitions = {
   },
   "antigravity-gpt-oss-120b-medium": {
     name: "GPT-OSS 120B (Antigravity)",
-    limit: { context: 131072, output: 8192 },
+    limit: { context: 131072, output: 32768 },
     modalities: DEFAULT_MODALITIES,
+  },
+};
+
+export interface KnownAntigravityModelSpec {
+  readonly displayName: string;
+  readonly limit: ModelLimit;
+  readonly tiers?: readonly string[];
+}
+
+/**
+ * Full inventory of user-selectable chat models observed in `agy` CLI
+ * (`fetchAvailableModels` -> `agentModelSorts` / `groupedModels`) across both
+ * consumer and full-entitlement accounts (measured 2026-11-29).
+ *
+ * Models gated by per-account grants (`neon`, `carbon`, `argon`, `claude-*-5-5`)
+ * stay out of `OPENCODE_MODEL_DEFINITIONS` so accounts without them do not send
+ * requests that fail 404; `model_discovery` surfaces them only when an active,
+ * non-suspended account advertises them, and reads their real limits here if a
+ * payload omits them.
+ */
+export const KNOWN_ANTIGRAVITY_MODEL_SPECS: Record<string, KnownAntigravityModelSpec> = {
+  "gemini-4-hydrogen": {
+    displayName: "Gemini 4 Hydrogen (Antigravity)",
+    limit: { context: 1048576, output: 262144 },
+    tiers: ["low", "medium", "high", "xhigh"],
+  },
+  "gemini-4-neon": {
+    displayName: "Gemini 4 Neon (Antigravity)",
+    limit: { context: 1048576, output: 262144 },
+    tiers: ["low", "medium", "high", "xhigh"],
+  },
+  "gemini-4-carbon": {
+    displayName: "Gemini 4 Carbon (Antigravity)",
+    limit: { context: 1048576, output: 262144 },
+    tiers: ["low", "medium", "high"],
+  },
+  "gemini-4-argon": {
+    displayName: "Gemini 4 Argon (Antigravity)",
+    limit: { context: 1048576, output: 65536 },
+    tiers: ["low", "medium", "high"],
+  },
+  "gemini-3.8-flash": {
+    displayName: "Gemini 3.8 Flash (Antigravity)",
+    limit: { context: 1048576, output: 65536 },
+    tiers: ["low", "medium", "high"],
+  },
+  "claude-opus-5-5": {
+    displayName: "Claude Opus 5.5 (Antigravity)",
+    limit: { context: 1000000, output: 128000 },
+    tiers: ["low", "medium", "high"],
+  },
+  "claude-sonnet-5-5": {
+    displayName: "Claude Sonnet 5.5 (Antigravity)",
+    limit: { context: 1000000, output: 128000 },
+    tiers: ["low", "medium", "high"],
+  },
+  "claude-opus-4-6-thinking": {
+    displayName: "Claude Opus 4.6 Thinking (Antigravity)",
+    limit: { context: 200000, output: 64000 },
+  },
+  "claude-sonnet-4-6": {
+    displayName: "Claude Sonnet 4.6 (Antigravity)",
+    limit: { context: 200000, output: 64000 },
+  },
+  "gpt-oss-120b-medium": {
+    displayName: "GPT-OSS 120B (Medium)",
+    limit: { context: 131072, output: 32768 },
   },
 };
 

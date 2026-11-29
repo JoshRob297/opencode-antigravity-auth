@@ -1469,6 +1469,67 @@ describe("tiered families from discovery (Gemini 4 Argon / Claude 5.5)", () => {
     expect(body.request?.generationConfig?.thinkingConfig?.thinkingLevel).toBeUndefined();
   });
 
+  it("emits thinkingConfig with thinkingLevel for Gemini 4 models across low/high/xhigh", () => {
+    const unwrapped = (model: string, extra: Record<string, unknown> = {}) => {
+      const result = prepareAntigravityRequest(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`,
+        {
+          method: "POST",
+          body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "hi" }] }], ...extra }),
+        },
+        token,
+        project,
+      );
+      const body = JSON.parse(result.init.body as string);
+      return {
+        model: body.model,
+        thinkingConfig: body.request?.generationConfig?.thinkingConfig,
+      };
+    };
+
+    expect(unwrapped("antigravity-gemini-4-hydrogen", { providerOptions: { google: { thinkingLevel: "high" } } })).toEqual({
+      model: "gemini-4-hydrogen-high",
+      thinkingConfig: { includeThoughts: true, thinkingLevel: "high" },
+    });
+
+    expect(
+      unwrapped("antigravity-gemini-4-hydrogen", {
+        providerOptions: { google: { thinkingConfig: { thinkingBudget: GEMINI_XHIGH_THINKING_BUDGET } } },
+      }),
+    ).toEqual({
+      model: "gemini-4-hydrogen-xhigh",
+      thinkingConfig: { includeThoughts: true, thinkingLevel: "xhigh" },
+    });
+
+    expect(unwrapped("antigravity-gemini-4-carbon-high")).toEqual({
+      model: "gemini-4-carbon-high",
+      thinkingConfig: { includeThoughts: true, thinkingLevel: "high" },
+    });
+
+    // Legacy thinkingBudget does not override an explicit Gemini 4 suffix.
+    expect(
+      unwrapped("antigravity-gemini-4-carbon-high", {
+        generationConfig: { thinkingConfig: { includeThoughts: true, thinkingBudget: 4096 } },
+      }),
+    ).toEqual({
+      model: "gemini-4-carbon-high",
+      thinkingConfig: { includeThoughts: true, thinkingLevel: "high" },
+    });
+
+    // Default tier on unsuffixed family still matches the resolved backend id.
+    expect(unwrapped("antigravity-gemini-4-hydrogen")).toEqual({
+      model: "gemini-4-hydrogen-low",
+      thinkingConfig: { includeThoughts: true, thinkingLevel: "low" },
+    });
+
+    // Claude 5.5 on the unwrapped path still keeps Gemini thinkingLevel out.
+    expect(
+      unwrapped("antigravity-claude-sonnet-5-5", {
+        providerOptions: { google: { thinkingLevel: "high" } },
+      }).thinkingConfig?.thinkingLevel,
+    ).toBeUndefined();
+  });
+
   it("sends the CLI user-agent for the new families", () => {
     const result = prepare("gemini-4-argon", "medium");
     const headers = new Headers(result.init.headers as HeadersInit);
