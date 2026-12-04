@@ -136,15 +136,33 @@ The web changelog is not the source of truth for this: at 2026-11-08 it document
 
 | Model Name | Model ID | Type | Status |
 |------------|----------|------|--------|
-| Claude Sonnet 4.6 | `claude-sonnet-4-6` | Anthropic | **Decommissioned (measured 2026-12-04).** On an account with the 5.5 grant it answers `200` whose only text is "Claude Sonnet 4.6 is no longer available. Please switch to Claude Sonnet 5.5."; on accounts without the grant it answers `404`. Kept registered for backward-compatible configs. |
-| Claude Opus 4.6 Thinking | `claude-opus-4-6-thinking` | Anthropic | **Decommissioned (measured 2026-12-04)**, same notice pointing at Opus 5.5. Kept registered for backward-compatible configs. |
-| Gemini 3.8 Flash (Low / Medium / High) | `gemini-3.8-flash-tiered` | Google | Verified. The per-tier ids `gemini-3.8-flash-{low,medium,high}` were **retired on 2026-12-04** and answer `404 NOT_FOUND`; the model is one id and the level travels in `thinkingConfig.thinkingLevel`. |
-| GPT-OSS 120B Medium | `gpt-oss-120b-medium` | Other | **`404 NOT_FOUND` on every tested account (2026-12-04).** Still registered so existing configs keep loading; do not expect it to answer. |
-| Gemini 4 (Argon) | `gemini-4-argon-{low,medium,high}` | Google | Grant is **per account**, not by plan name: `1,048,576` / `65,536` tokens, own weekly bucket (`gemini-argon-wtu-weekly`). Requires the CLI User-Agent. |
-| Gemini 4 (Hydrogen) | `gemini-4-hydrogen-{low,medium,high,xhigh}` | Google | Universal `agy` default (`1,048,576` / `262,144` tokens). Verified with `thinkingConfig` across `low`/`high`/`xhigh` (`includeThoughts: true`, `thinkingLevel`). `gemini-4-hydrogen-sonar` is an internal Policy Guardian monitor (`severe_internal_risks_agy`), absent from `agentModelSorts` and blocked from user discovery. |
-| Gemini 4 (Carbon) | `gemini-4-carbon-{low,medium,high}` | Google | Observed in `agentModelSorts` / `groupedModels` on full-entitlement accounts (`1,048,576` / `262,144` tokens); `-disabled` on regular consumer accounts. |
-| Gemini 4 (Neon) | `gemini-4-neon-{low,medium,high,xhigh}` | Google | Observed in `agentModelSorts` / `groupedModels` on full-entitlement accounts (`1,048,576` / `262,144` tokens); `-disabled` on regular consumer accounts. |
-| Claude Sonnet / Opus 5.5 | `claude-sonnet-5-5-{low,medium,high}`, `claude-opus-5-5-{low,medium,high}` | Anthropic (Vertex) | Per-account grant (`1,000,000` / `128,000` tokens). Non-entitled accounts keep Claude 4.6 quota. |
+| Gemini 4 Hydrogen | `gemini-4-hydrogen-{low,medium,high,xhigh}` | Google | **Live on every plan.** `agy` default; `1,048,576` / `262,144`. |
+| Gemini 3.8 Flash | `gemini-3.8-flash-tiered` | Google | **Live.** One tiered id; the level travels in `thinkingConfig`. |
+| Gemini 4 Neon | `gemini-4-neon-{low,medium,high,xhigh}` | Google | **Live on grant** (`1,048,576` / `262,144`). |
+| Gemini 4 Carbon | `gemini-4-carbon-{low,medium,high}` | Google | **Live on grant** (`1,048,576` / `262,144`). |
+| Claude Sonnet 5.5 | `claude-sonnet-5-5-{low,medium,high}` | Anthropic (Vertex) | **Live on grant** (`1,000,000` / `128,000`). |
+| Claude Opus 5.5 | `claude-opus-5-5-{low,medium,high}` | Anthropic (Vertex) | **Live on grant** (`1,000,000` / `128,000`). |
+
+### Deprecated and retired models
+
+Google removed these from Antigravity; the official model selector
+(<https://antigravity.google/docs/models>, checked 2026-12-04 against App v2.38.0)
+no longer lists them, and the backend answers either `404` or a `200` whose only
+text is a retirement notice. **The plugin does not register them.** An `id` measured
+as retired here will not appear in the picker and will not be resolved as a curated
+model.
+
+| Model | Model ID | Measured 2026-12-04 | Retired |
+|---|---|---|---|
+| Claude Sonnet 4.6 | `claude-sonnet-4-6` | `200` "Claude Sonnet 4.6 is no longer available. Please switch to Claude Sonnet 5.5." on grant accounts; `404` elsewhere | 2026-11-30 batch |
+| Claude Opus 4.6 Thinking | `claude-opus-4-6-thinking` | same notice, pointing at Opus 5.5; `404` on non-grant accounts | 2026-11-30 batch |
+| GPT-OSS 120B | `gpt-oss-120b-medium` | `404 NOT_FOUND` on every tested account | 2026-11-30 batch |
+| Gemini 4 Argon | `gemini-4-argon-{low,medium,high}` | `404 NOT_FOUND`; the grant no longer resolves | Announced 2026-11-30, consolidated into Neon |
+| Gemini 3.8 Flash per-tier ids | `gemini-3.8-flash-{low,medium,high}` | `404`; replaced by the tiered id | 2026-12-04 |
+
+> The retirement notice arrives with **HTTP 200**, not an error status. Any health
+> check that treats `200` as "working" will report these models as healthy, which is
+> why `script/verify-live.ts` inspects the body text and reports `DEAD`.
 
 > Gemini 3.7 Flash, 3.6 Flash and 3.1 Pro were reachable from consumer plans until **2026-10-13**, when they moved to Ultra / Enterprise-only. Their backend resolvers are retained for future / Enterprise use but they are no longer registered as selectable models.
 
@@ -156,8 +174,8 @@ the ids and windows are independent of each other.
 | Group (`displayName`) | Bucket ids | Window | Notes |
 |---|---|---|---|
 | `Gemini Models` | `gemini-5h`, `gemini-weekly` | 5h + weekly | Gemini Flash/Pro. Shared by 3.8 Flash; a `-disabled` placeholder model carries no `quotaInfo`. |
-| `Claude and GPT models` | `3p-5h`, `3p-weekly` | 5h + weekly | One quota for the whole third-party family: Claude 4.6, Claude 5.5 and GPT-OSS. A Free account can have quota here and still lack 5.5. |
-| `Gemini 4 Argon` | `gemini-argon-wtu-weekly` | weekly only | Only present for accounts with the grant. |
+| `Claude and GPT models` | `3p-5h`, `3p-weekly` | 5h + weekly | One quota for the whole third-party family (Claude 5.5 today; Claude 4.6 and GPT-OSS until they were retired). An account can have quota here and still lack 5.5. |
+| `Gemini 4 Argon` | `gemini-argon-wtu-weekly` | weekly only | Historical: only present while Argon held a grant. Argon is retired. |
 
 Argon is **not** billed against the Gemini bucket: two 32k-token Argon calls moved
 `gemini-argon-wtu-weekly` from 98.75067% to 97.75066% while `gemini-weekly` and

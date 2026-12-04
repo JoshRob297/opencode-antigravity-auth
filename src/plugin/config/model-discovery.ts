@@ -51,12 +51,14 @@ export const DISCOVERY_ALLOWLIST: RegExp[] = [
 export const DISCOVERY_GEMINI_FLASH_FLOOR = { major: 3, minor: 8 };
 
 /**
- * Newest Claude generation in the curated catalog (`antigravity-claude-opus-4-6-thinking`).
- * Discovery surfaces strictly newer generations, which is what makes the
- * successors of the Claude 4.6 trio - removed on 2026-11-02 for **every** plan -
- * available to the accounts that are entitled to them (Claude Sonnet/Opus 5.5 on
- * paid AI Pro, Ultra and Enterprise) without a plugin release or an unverifiable
- * curated entry.
+ * Claude generation floor for discovery.
+ *
+ * There is no curated Claude entry any more: Claude 4.6 (Sonnet and Opus) was
+ * retired and removed from the catalog on 2026-12-04, so every Claude model now
+ * arrives through discovery. The floor keeps the retired 4.x ids from being
+ * resurrected - the backend still answers `200` with a "no longer available"
+ * notice for them - while letting the entitled successors (Claude Sonnet/Opus
+ * 5.5 on paid AI Pro, Ultra and Enterprise) through without a plugin release.
  */
 export const DISCOVERY_CLAUDE_FLOOR = { major: 4, minor: 6 };
 
@@ -222,11 +224,6 @@ export function isDiscoverableModelId(id: string): boolean {
  * Human-readable label for a backend id that has no curated entry.
  */
 export function displayNameForModelId(id: string): string {
-  const overrides: Record<string, string> = {
-    "gpt-oss-120b-medium": "GPT-OSS 120B (Medium)",
-  };
-  if (overrides[id]) return overrides[id]!;
-
   // `claude-opus-5-5-max` reads better as "Claude Opus 5.5 Max" than as a
   // dash-split humanization ("Claude Opus 5 5 Max").
   const claude = /^claude-(sonnet|opus)-(\d+)-(\d+)(?:-(.+))?$/i.exec(id);

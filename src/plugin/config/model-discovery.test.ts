@@ -117,7 +117,6 @@ describe("model discovery is forward-only", () => {
     expect(isCoveredByCuratedCatalog("gemini-3.8-flash-tiered")).toBe(true);
     expect(isCoveredByCuratedCatalog("gemini-3.8-flash-tiered-high")).toBe(true);
     expect(isCoveredByCuratedCatalog("gemini-3.8-flash-high-tiered")).toBe(true);
-    expect(isCoveredByCuratedCatalog("gpt-oss-120b-medium")).toBe(true);
     expect(isCoveredByCuratedCatalog("gemini-4-hydrogen-tiered-high")).toBe(true);
     expect(isCoveredByCuratedCatalog("gemini-4-neon-tiered-high")).toBe(false);
   });
@@ -300,8 +299,8 @@ describe("model discovery definitions", () => {
   });
 
   it("humanizes ids that have no curated name", () => {
-    expect(displayNameForModelId("gemini-4-argon")).toBe("Gemini 4 Argon (Antigravity)");
-    expect(displayNameForModelId("gpt-oss-120b-medium")).toBe("GPT-OSS 120B (Medium)");
+    expect(displayNameForModelId("gemini-4-neon")).toBe("Gemini 4 Neon (Antigravity)");
+    expect(displayNameForModelId("claude-opus-5-5-max")).toBe("Claude Opus 5.5 Max (Antigravity)");
   });
 });
 

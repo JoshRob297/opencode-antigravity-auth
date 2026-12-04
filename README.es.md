@@ -14,24 +14,22 @@
 > **Revival comunitario y edición extendida**: Este repositorio es una continuación activa y de código abierto del proyecto archivado de [NoeFabris](https://github.com/NoeFabris/opencode-antigravity-auth) (y del trabajo previo de [@jenslys](https://github.com/jenslys) y [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)). Corrige bugs críticos del upstream y desbloquea los modelos más nuevos de Google Antigravity.
 
 > [!IMPORTANT]
-> **Estado del proyecto (octubre de 2026) - medido, no supuesto.**
-> - **Gemini 4 ("Argon") funciona, y el grant es por cuenta.** Medido el 2026-10-31: una cuenta que `loadCodeAssist` reporta como `free-tier` recibió el grant completo de Argon (`modelVersion: gemini-4-argon-trial` y su propio bucket semanal `Gemini 4 Argon`), mientras otras dos solo recibieron el placeholder `gemini-4-argon-disabled` y responden `404` a los ids reales. No infieras el acceso del nombre del plan: activa [`model_discovery`](#descubrimiento-de-modelos) y confírmalo con `antigravity_quota`.
-> - **Argon tiene su propio bucket de cuota.** Dos llamadas de 32k tokens a Argon movieron `gemini-argon-wtu-weekly` de 98.75% a 97.75% mientras `gemini-weekly` y `gemini-5h` no se movieron. Argon no se cobra contra Gemini Flash/Pro.
-> - **La rotación respeta el entitlement.** El catálogo de cada cuenta se mide y se cachea, y la selección descarta las cuentas que demuestran no tener el modelo pedido. Argon solo va a la cuenta que lo tiene; `gemini-3.8-flash` sigue usando todas.
-> - **La cuota de Claude es por familia, no por generación.** Las cuentas Free sí tienen cuota de Claude, pero cubre `claude-*-4-6` y GPT-OSS; Claude 5.5 responde `404` ahí. `antigravity_quota` reporta ambas generaciones por separado.
-> - **Claude 4.6 se está retirando.** En la cuenta con grant, `claude-sonnet-4-6` ya responde `200` con "Claude Sonnet 4.6 is no longer available. Please switch to Claude Sonnet 5.5."; las cuentas Free todavía lo sirven. La fecha anunciada por Google es el **2026-11-02**, y `model_discovery` expone los sucesores 5.5 sin esperar una release.
-> - **Usa Argon con moderación.** Está medido: ~1% de su bucket semanal por cada 65k tokens de entrada, frente a un bucket Flash que en la práctica es gratis en el margen. Mantén **Gemini 3.8 Flash** como caballo de batalla de alto volumen.
+> **Estado del proyecto (diciembre de 2026) - medido, no supuesto.**
+> - **La rotación respeta el entitlement.** El catálogo de cada cuenta se mide y se cachea, y la selección descarta las cuentas que demuestran no tener el modelo pedido, así que una petición a Neon o Claude 5.5 nunca cae en una cuenta que respondería `404`.
+> - **Gemini 4 Hydrogen es el caballo de batalla universal.** Es el default de `agy` y responde en todos los planes, con cuatro niveles de pensamiento (`low` -> `xhigh`).
+> - **Los modelos nuevos van con grant, y discovery los encuentra.** Gemini 4 **Neon**, **Carbon** y **Claude Sonnet/Opus 5.5** aparecen solo en las cuentas que tienen el grant; `model_discovery` los registra por cuenta sin esperar una release.
+> - **Los modelos retirados ya no están.** Claude 4.6 (Sonnet y Opus) y GPT-OSS 120B los quitó Google; su selector de modelos ya no los lista. Dejaron de registrarse, así que quítalos de tu config si todavía los referencias.
 
 ---
 
 ### Qué cambia este fork
 
 - **OpenCode v1 y v2 en un solo entrypoint.** Una factory invocable de v1 más `.setup()` nativo de v2, con modelos, variantes, tools y comandos registrados por los registries de v2.
-- **Catálogo real de modelos de Antigravity (espejo estricto de `agy` CLI).** El núcleo universal es Gemini 4 Hydrogen, Gemini 3.8 Flash, la pareja Claude 4.6 y GPT-OSS 120B; los modelos con grant (`Gemini 4 Neon/Carbon/Argon`, `Claude 5.5`) los registra `model_discovery` desde `fetchAvailableModels` usando `agentModelSorts`, reflejando solo lo que el selector oficial de `agy` expone y excluyendo modelos internos (`-sonar`, `worker-agy`, `gemini-pro-orchestrator*`).
-- **Firma oficial del cliente CLI.** Las peticiones presentan `antigravity/cli/<version> (aidev_client; ...)`, resuelta al arranque desde el auto-updater del CLI. Sin ella el backend responde `404 NOT_FOUND` para las líneas nuevas de Gemini, que es también por lo que una firma vieja parecía "preview access no habilitado". Versión y build id salen de una sola tabla (`1.5.18` / `cl=1030252320` hoy); una versión cuyo build no se conoce se ignora en vez de emparejar una versión nueva con un `cl` viejo, y `/antigravity-stats` avisa cuando la tabla se queda atrás del CLI.
+- **Catálogo real de modelos de Antigravity (espejo estricto de `agy` CLI).** El núcleo universal es **Gemini 4 Hydrogen** y **Gemini 3.8 Flash**; los modelos más nuevos - **Gemini 4 Neon**, **Gemini 4 Carbon** y **Claude Sonnet/Opus 5.5** - los registra `model_discovery` desde `fetchAvailableModels` usando `agentModelSorts` siempre que alguna cuenta del pool tenga el grant, reflejando solo lo que el selector oficial de `agy` expone y excluyendo modelos internos (`-sonar`, `worker-agy`, `gemini-pro-orchestrator*`). Los modelos retirados (Claude 4.6, GPT-OSS 120B, Argon) no se registran.
+- **Firma oficial del cliente CLI.** Las peticiones presentan `antigravity/cli/<version> (aidev_client; ...)`, resuelta al arranque desde el auto-updater del CLI. Sin ella el backend responde `404 NOT_FOUND` para las líneas nuevas de Gemini, que es también por lo que una firma vieja parecía "preview access no habilitado". Versión y build id salen de una sola tabla (`1.5.24` / `cl=1035940972` hoy); una versión cuyo build no se conoce se ignora en vez de emparejar una versión nueva con un `cl` viejo, y `/antigravity-stats` avisa cuando la tabla se queda atrás del CLI.
 - **Pool multi-cuenta con rotación por entitlement.** Cuota, salud y catálogo de modelos medidos por cuenta; failover en `429`, `403`, caídas de transporte y fallos `404`; cooldowns y circuit breakers para que una cuenta mala no envenene el pool.
 - **Manejo de suspensiones a nivel de cuenta.** Un `403 violation of Terms of Service` no se reintenta: la cuenta se deshabilita, se persiste como `suspended`, sale de la rotación y se reporta como `SUSPENDED` / `(suspended)` en vez de un 100% saludable.
-- **Reporte de cuota de doble ventana.** `antigravity_quota` y `/antigravity-quota` muestran las ventanas 5h y semanal por familia (Gemini, Claude/GPT, Gemini 4 Argon), cuentas regresivas cortas, un `USABLE` veraz y las capacidades medidas de cada cuenta.
+- **Reporte de cuota de doble ventana.** `antigravity_quota` y `/antigravity-quota` muestran las ventanas 5h y semanal por familia (Gemini, Claude, Gemini 4 Argon cuando estaba vivo), cuentas regresivas cortas, un `USABLE` veraz y las capacidades medidas de cada cuenta.
 - **Tiers de thinking y firmas de Claude.** Ids del backend con tier, presupuestos de thinking para Claude, caché de firmas y recuperación de loops de tools interrumpidos.
 - **Controles de seguridad.** `safety_level` configurable, más `safety_shield` para exponer y rotar ante telemetría de seguridad de Google.
 - **Resiliencia de sesión.** Poda de respuestas históricas de tools, circuit breaker ante caídas de transporte e instrumentación de reintentos.
@@ -39,11 +37,11 @@
 
 ---
 
-Permite que OpenCode se autentique contra **Antigravity** (el IDE de Google) vía OAuth, para que puedas usar los límites de tasa de Antigravity con `gemini-3.8-flash`, la línea Claude (`4.6` hoy, `5.5` en las cuentas que lo tienen) y `gpt-oss-120b`, más cualquier modelo nuevo que tu cuenta tenga concedido -Gemini 4 Argon incluido- con tus credenciales de Google.
+Permite que OpenCode se autentique contra **Antigravity** (el IDE de Google) vía OAuth, para que puedas usar los límites de tasa de Antigravity con **Gemini 4 Hydrogen**, **Gemini 3.8 Flash** y los modelos más nuevos con grant - **Gemini 4 Neon**, **Gemini 4 Carbon** y **Claude Sonnet/Opus 5.5** - con tus credenciales de Google.
 
 ## Qué obtienes
 
-- **Gemini 3.8 Flash**, **Claude Opus 4.6 / Sonnet 4.6** y **GPT-OSS 120B** vía OAuth de Google: este es el catálogo completo de consumidor; **Gemini 3.7 Flash, 3.6 Flash y 3.1 Pro son exclusivos de Ultra / Enterprise** y ya no se registran
+- **Gemini 4 Hydrogen** y **Gemini 3.8 Flash** en todos los planes, más **Gemini 4 Neon**, **Gemini 4 Carbon**, **Gemini 4 Argon** y **Claude Sonnet/Opus 5.5** para las cuentas que tienen el grant (descubiertos por cuenta, no hardcodeados)
 - **Soporte multi-cuenta** — añade varias cuentas de Google y rota automáticamente cuando alguna queda limitada
 - **Normalización de peticiones y feedback limpio** — parámetros optimizados que evitan falsos positivos en tareas de desarrollo; aviso limpio de una línea ante los filtros
 - **Comandos de barra** — `/antigravity-quota` para inspeccionar los límites de doble ventana, y `/antigravity-stats` para métricas locales instantáneas
@@ -204,15 +202,11 @@ quejarse, por eso se queda documentado para quien tenga uno que funcione.
 
 | Modelo | Variantes | Descripción |
 |---|---|---|
-| `antigravity-gemini-4-hydrogen` | `low`, `medium`, `high`, `xhigh` | **Gemini 4 Hydrogen** — default de `agy`; 1M de contexto / 262k de salida |
-| `antigravity-gemini-3.8-flash` | `low`, `medium`, `high` | **Gemini 3.8 Flash** — 1M de contexto / 65k de salida (`Leaving Soon` en `agy`) |
-| `antigravity-claude-sonnet-4-6` | — | Claude Sonnet 4.6 — retirándose en cuentas con grant (200k / 64k). Sin thinking: no tiene tiers |
-| `antigravity-claude-opus-4-6-thinking` | `low`, `medium`, `high`, `max` | Claude Opus 4.6 con thinking extendido; 200k / 64k |
-| `antigravity-gpt-oss-120b-medium` | — | GPT-OSS 120B (Medium), pesos abiertos; 131k de contexto / 32k de salida |
+| `antigravity-gemini-4-hydrogen` | `low`, `medium`, `high`, `xhigh` | **Gemini 4 Hydrogen** — default de `agy` en todos los planes; 1M de contexto / 262k de salida |
+| `antigravity-gemini-3.8-flash` | `low`, `medium`, `high` | **Gemini 3.8 Flash** — modelo rápido de uso diario; 1M de contexto / 65k de salida. Se sirve como un único id `gemini-3.8-flash-tiered` |
 | `antigravity-gemini-4-neon` | `low`, `medium`, `high`, `xhigh` | **Gemini 4 Neon** — lo registra `model_discovery` cuando hay grant; 1M / 262k |
 | `antigravity-gemini-4-carbon` | `low`, `medium`, `high` | **Gemini 4 Carbon** — lo registra `model_discovery` cuando hay grant; 1M / 262k |
-| `antigravity-gemini-4-argon` | `low`, `medium`, `high` | **Gemini 4 Argon** — lo registra `model_discovery` cuando hay grant; 1M / 65k |
-| `antigravity-claude-sonnet-5-5` | `low`, `medium`, `high` | Claude Sonnet 5.5 — lo registra `model_discovery` cuando hay grant; 1M de contexto / 128k de salida |
+| `antigravity-claude-sonnet-5-5` | `low`, `medium`, `high` | **Claude Sonnet 5.5** — lo registra `model_discovery` cuando hay grant; 1M de contexto / 128k de salida |
 | `antigravity-claude-opus-5-5` | `low`, `medium`, `high` | Claude Opus 5.5 — lo registra `model_discovery` cuando hay grant; 1M de contexto / 128k de salida |
 
 > [!WARNING]
@@ -256,25 +250,16 @@ En OpenCode v2 esto **no es necesario**, porque el plugin registra todos los mod
             "high": { "thinkingLevel": "high" }
           }
         },
-        "antigravity-claude-sonnet-4-6": {
-          "name": "Claude Sonnet 4.6 (Antigravity)",
-          "limit": { "context": 200000, "output": 64000 },
-          "modalities": { "input": ["text", "image", "pdf"], "output": ["text"] }
-        },
-        "antigravity-claude-opus-4-6-thinking": {
-          "name": "Claude Opus 4.6 Thinking (Antigravity)",
-          "limit": { "context": 200000, "output": 64000 },
+        "antigravity-gemini-4-hydrogen": {
+          "name": "Gemini 4 Hydrogen (Antigravity)",
+          "limit": { "context": 1048576, "output": 262144 },
           "modalities": { "input": ["text", "image", "pdf"], "output": ["text"] },
           "variants": {
-            "low": { "thinkingConfig": { "thinkingBudget": 8192 } },
-            "medium": { "thinkingConfig": { "thinkingBudget": 16384 } },
-            "max": { "thinkingConfig": { "thinkingBudget": 32768 } }
+            "low": { "thinkingLevel": "low" },
+            "medium": { "thinkingLevel": "medium" },
+            "high": { "thinkingLevel": "high" },
+            "xhigh": { "thinkingConfig": { "thinkingBudget": 28672 } }
           }
-        },
-        "antigravity-gpt-oss-120b-medium": {
-          "name": "GPT-OSS 120B (Antigravity)",
-          "limit": { "context": 131072, "output": 32768 },
-          "modalities": { "input": ["text", "image", "pdf"], "output": ["text"] }
         }
       }
     }
@@ -302,7 +287,7 @@ El backend de Antigravity reporta qué modelos puede usar cada cuenta. Con `mode
 - **La rotación respeta el entitlement.** El catálogo de cada cuenta se mide con `fetchAvailableModels` y se cachea en disco, y la selección de cuenta descarta cualquier cuenta que demuestre no tener el modelo pedido: una petición a Argon nunca cae en una cuenta Free/AI Plus que respondería `404 NOT_FOUND`, mientras esa misma cuenta sigue sirviendo **Gemini 3.8 Flash**, que todos los planes tienen. Un `404` que aun así ocurra rota a la siguiente cuenta (acotado a un intento por cuenta) en vez de mostrar el error engañoso de "request preview access".
 - **Aviso sobre consumo de cuota en modelos frontier:** Ten en cuenta que utilizar **Gemini 4 Argon** agota las ventanas de 5 horas y semanales de Antigravity notablemente más rápido que los modelos Flash. Utilízalo de forma moderada para decisiones críticas de diseño o problemas difíciles, y mantén **Gemini 3.8 Flash** para el flujo de trabajo continuo.
 - **Claude 5.5 trae un monitor de seguridad del lado de la cuenta.** Medido el 2026-10-31: un prompt de agente largo (17k tokens de instrucciones de sistema orientadas a seguridad) recibe `finishReason: SAFETY` con el texto vacío. Argon y Flash sirven ese mismo prompt con normalidad. El plugin ahora convierte ese payload vacío en un mensaje explícito de "bloqueado por los filtros del modelo" en lugar de un error opaco del proveedor.
-- **Solo hacia adelante (forward-only).** Todo lo más viejo que los caballos de batalla curados (`gemini-3.8-flash`, Claude 4.6) queda fuera, los ids curados nunca se duplican, y los ids medidos como muertos, retirados, internos o `-disabled` se filtran con una denylist. Un `200` del backend no se toma como prueba de que el modelo sirva.
+- **Solo hacia adelante (forward-only).** Todo lo más viejo que los caballos de batalla curados queda fuera, los ids curados nunca se duplican, y los ids medidos como muertos, retirados, internos o `-disabled` se filtran con una denylist. Un `200` del backend no se toma como prueba de que el modelo sirva.
 - **Best-effort.** Si la consulta al catálogo falla, se usa el catálogo curado y el arranque no se ve afectado.
 
 Comportamiento completo, límites y salvedades: [docs/CONFIGURATION.md](docs/CONFIGURATION.md#model-discovery).
