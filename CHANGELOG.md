@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.9.22
+
+### Fixed
+
+- **Un 403 `MODEL_NOT_IN_PLAN` se trataba como rate-limit renovable.** Cuando el
+  plan de la cuenta no incluye el modelo (p. ej. `MODEL_NOT_IN_PLAN: Gemini 4 Neon
+  available in Pro and above plans`), el plugin marcaba 60 s de cooldown. Esperar no
+  concede el modelo, y como cada reintento volvía a marcarlo, la cuenta aparecía
+  siempre "rate-limited con 54s restantes" y el modelo nunca llegaba a pedirse.
+  Ahora se clasifica como exclusión permanente de ese modelo: la cuenta rota sin
+  cooldown y sigue sirviendo los modelos que sí tiene. `isModelNotInPlan` centraliza
+  la detección y no confunde cuota con plan.
+- **El resumen de pool bloqueado contaba cuentas que solo carecían del modelo.** Ya
+  en 2.9.21 se distinguía `no entitlement`; ahora además el cooldown falso deja de
+  enmascarar al titular del grant, así que el mensaje dice qué cuenta puede servirlo
+  de verdad.
+
 ## 2.9.21
 
 ### Fixed
