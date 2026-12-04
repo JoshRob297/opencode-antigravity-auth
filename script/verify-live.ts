@@ -20,7 +20,7 @@ import { refreshAccessToken } from "../src/plugin/token";
 import type { AccountMetadataV3 } from "../src/plugin/storage";
 
 const DEFAULT_MODELS = [
-  "gemini-3.8-flash-high",
+  "gemini-3.8-flash-tiered",
   "gemini-4-hydrogen-high",
   "claude-sonnet-4-6",
 ];
@@ -111,6 +111,14 @@ async function runModel(
     const modelVersion = text.match(/"modelVersion"\s*:\s*"([^"]+)"/)?.[1];
     const errorMessage = text.match(/"message"\s*:\s*"([^"]{0,140})"/)?.[1];
 
+    // A 200 whose only text is a retirement notice is not a working model: the
+    // backend keeps answering 200 for decommissioned ids (Claude 4.6, measured
+    // 2026-12-04) so a status-code-only check reports a false pass.
+    const retiredNotice = text.match(/"text"\s*:\s*"([^"]*no longer available[^"]*)"/i)?.[1];
+
+    if (response.ok && retiredNotice) {
+      return { account: label, model, status: "DEAD", detail: retiredNotice.slice(0, 100) };
+    }
     if (response.ok) {
       return { account: label, model, status: "200", detail: modelVersion ?? "ok" };
     }
