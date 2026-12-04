@@ -2243,7 +2243,9 @@ describe("AccountManager", () => {
 
       const [blocked] = manager.getAllBlockedReasons("gemini", "gemini-4-argon-high");
       expect(blocked?.reason).not.toContain("quota exhausted");
-      expect(blocked?.waitMs).toBeNull();
+      // A selectable account reports itself as available, not as a blocker.
+      expect(blocked?.reason).toBe("available");
+      expect(blocked?.waitMs).toBe(0);
     });
 
     it("reports quota exhausted when the bucket is actually empty", () => {
@@ -2261,7 +2263,48 @@ describe("AccountManager", () => {
 
       const [blocked] = manager.getAllBlockedReasons("gemini", "gemini-4-argon-high");
       expect(blocked?.reason).not.toContain("quota exhausted");
-      expect(blocked?.waitMs).toBeNull();
+      expect(blocked?.reason).toBe("available");
+      expect(blocked?.waitMs).toBe(0);
+    });
+
+    it("distinguishes a missing entitlement from a depleted quota in the blocked summary", () => {
+      // 2026-12-04: one account held the Neon grant and two did not. The summary
+      // reported the grant holder as "temporarily unavailable" and the others as
+      // if they were out of quota, which sent the user waiting for a reset that
+      // could never help the accounts that lacked the model in the first place.
+      const stored: AccountStorageV4 = {
+        version: 4,
+        accounts: [
+          {
+            email: "with-grant@example.com",
+            refreshToken: "r1",
+            projectId: "p1",
+            addedAt: 1,
+            lastUsed: 0,
+            modelCatalog: { updatedAt: nowValue, models: { "gemini-4-neon-high": {} } },
+          },
+          {
+            email: "no-grant@example.com",
+            refreshToken: "r2",
+            projectId: "p2",
+            addedAt: 1,
+            lastUsed: 0,
+            modelCatalog: { updatedAt: nowValue, models: { "gemini-4-hydrogen-high": {} } },
+          },
+        ],
+        activeIndex: 0,
+      };
+      const manager = new AccountManager(undefined, stored);
+      const reasons = manager.getAllBlockedReasons("gemini", "antigravity-gemini-4-neon", "antigravity");
+
+      const withGrant = reasons.find((r) => r.email === "with-grant@example.com");
+      const noGrant = reasons.find((r) => r.email === "no-grant@example.com");
+
+      // The entitled account can serve it, so it is not a blocker.
+      expect(withGrant?.reason).toBe("available");
+      // The other one provably cannot, and waiting will not change that.
+      expect(noGrant?.reason).toContain("no entitlement");
+      expect(noGrant?.waitMs).toBeNull();
     });
 
     it("does not let a short RPM cooldown block a model that still has quota", () => {
