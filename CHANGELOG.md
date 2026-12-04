@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.9.24
+
+### Fixed
+
+- **OpenCode 2.4.4 usa la API Interactions y el plugin no la conocia.** La version
+  nueva dejo de llamar a `/v1beta/models/<id>:streamGenerateContent` y empezo a
+  postear a `/v1beta/interactions` con otro formato de body (`input`,
+  `system_instruction`, `generation_config`) y otro protocolo de stream
+  (`event_type`: `interaction.created`, `step.start/delta/stop`,
+  `interaction.completed`). El plugin no reconocia esa URL, reenviaba la peticion
+  intacta y Google respondia `403 ACCESS_TOKEN_SCOPE_INSUFFICIENT`, porque un token
+  OAuth de Antigravity no sirve contra la API nativa de Gemini. Ahora
+  `prepareAntigravityRequest` traduce la peticion y `cloudCodeSseToInteractionsSse`
+  traduce la respuesta de vuelta, asi que todos los modelos vuelven a responder
+  dentro de OpenCode 2.4.4.
+- **El flujo de herramientas se quedaba en bucle.** Tres defectos encadenados: los
+  `function_call`/`function_result` de Interactions llegan como entradas de primer
+  nivel y no dentro de `content` (se perdian, asi que el modelo nunca veia el
+  resultado); el turno se cerraba como `completed` en vez de `requires_action`, con
+  lo que OpenCode trataba el tool call como respuesta final; y `arguments` viajaba
+  como string y ademas duplicado en un `arguments_delta`, rompiendo el parseo. Con
+  los tres corregidos, una tarea real (`lee f.txt`) lee el archivo y responde su
+  contenido.
+
 ## 2.9.23
 
 ### Fixed

@@ -27,6 +27,7 @@ import {
   transformAntigravityResponse,
   isGenerativeLanguageRequest,
 } from "../plugin/request";
+import { cloudCodeSseToInteractionsSse, isInteractionsRequest } from "./interactions-stream";
 import { GEMINI_XHIGH_THINKING_BUDGET, OPENCODE_MODEL_DEFINITIONS, type OpencodeModelDefinitions } from "../plugin/config/models";
 import { collectDiscoveredModelsFromPool } from "../plugin/config/model-discovery";
 import { buildAccountModelCatalog } from "../plugin/model-entitlements";
@@ -607,6 +608,8 @@ export async function setupV2(context: V2Context): Promise<CleanupFunction | voi
     url?: string;
     /** URL we rewrote it to (`<endpoint>/v1internal:<action>`). */
     rewrittenUrl?: string;
+    /** True when OpenCode sent the Interactions shape and the reply must be translated back. */
+    interactions?: boolean;
     /** Account that served this exact request; never a session-wide "latest". */
     email?: string;
     createdAt: number;
@@ -942,6 +945,7 @@ export async function setupV2(context: V2Context): Promise<CleanupFunction | voi
         accountIndex: activeIndex,
         modelName: modelName || prepared.effectiveModel || prepared.requestedModel,
         url,
+        interactions: isInteractionsRequest(url),
         rewrittenUrl: pendingRequestUrl(prepared),
         email: account?.email,
         createdAt: Date.now(),
@@ -1128,7 +1132,7 @@ export async function setupV2(context: V2Context): Promise<CleanupFunction | voi
       }
 
       try {
-        const transformed = await transformAntigravityResponse(
+        let transformed = await transformAntigravityResponse(
           event.response,
           prepared.streaming,
           null,
@@ -1182,6 +1186,29 @@ export async function setupV2(context: V2Context): Promise<CleanupFunction | voi
             );
           },
         );
+        // OpenCode 2.4.4 speaks its own `google-interactions` protocol, so a
+        // Cloud Code SSE body has to be rewritten into `event_type` frames or the
+        // client rejects every chunk with "Invalid ... stream event".
+        if (entry?.interactions && transformed?.ok && transformed.body) {
+          try {
+            const text = await transformed.text();
+            const translated = cloudCodeSseToInteractionsSse(text, {
+              interactionId: `antigravity_${Date.now()}`,
+            });
+                transformed = new Response(translated, {
+              status: transformed.status,
+              statusText: transformed.statusText,
+              headers: (() => {
+                const headers = new Headers(transformed.headers);
+                headers.set("content-type", "text/event-stream");
+                headers.delete("content-length");
+                return headers;
+              })(),
+            });
+          } catch (translateError) {
+            log.warn(`[v2 interactions] Could not translate the stream: ${String(translateError)}`);
+          }
+        }
         event.response = transformed;
         // If Google returned 429/403 or quota exceeded, inject x-should-retry: true into transformed response
         // so OpenCode SessionRunner invokes hook("retry") to rotate accounts instead of aborting the session
