@@ -2370,7 +2370,22 @@ export const createAntigravityPlugin = (providerId: string) => async (
 
                   // STRATEGY 2: RATE LIMIT EXCEEDED (RPM) / QUOTA EXHAUSTED / UNKNOWN
                   // Goal: Lock and Rotate (Standard Logic)
-                  
+
+                  // The three endpoints do not share quota state: measured
+                  // 2026-12-04, `daily-cloudcode-pa` answered 200 for Hydrogen
+                  // while `cloudcode-pa` (prod) answered 429 "Resource has been
+                  // exhausted" for the exact same request. Treating that 429 as a
+                  // real quota event marked a healthy account as rate-limited on
+                  // every attempt, which is why all three accounts looked blocked
+                  // while direct requests kept succeeding. Try the remaining
+                  // endpoints before blaming the account.
+                  if (i < ANTIGRAVITY_ENDPOINT_FALLBACKS.length - 1) {
+                    pushDebug(
+                      `429 on endpoint ${currentEndpoint} (idx=${account.index}); trying the next endpoint before marking the account`,
+                    );
+                    continue;
+                  }
+
                   // Only now do we call getRateLimitBackoff, which increments the global failure tracker
                   const quotaKey = headerStyleToQuotaKey(headerStyle, family);
                   const { attempt, delayMs, isDuplicate } = getRateLimitBackoff(account.index, quotaKey, serverRetryMs);

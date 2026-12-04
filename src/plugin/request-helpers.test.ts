@@ -2047,6 +2047,32 @@ describe("sanitizeEndingModelTurn", () => {
   });
 });
 
+describe("the identity sentence the backend rejects", () => {
+  /**
+   * Measured 2026-12-04 on gemini-4-hydrogen: a systemInstruction containing
+   * "You are opencode" answers 429 while "You are an opencode agent" answers 200,
+   * so the guard matches that bare sentence and not the product name. This was
+   * the real cause of the whole pool appearing rate-limited: OpenCode injects
+   * that exact sentence into every request.
+   */
+  it("rewrites the sentence into the form the backend accepts", () => {
+    const out = neutralizeBlockedSystemInstructionLiterals("You are opencode, an interactive CLI tool.");
+    expect(out).not.toMatch(/you are opencode/i);
+    expect(out).toBe("You are an opencode agent, an interactive CLI tool.");
+  });
+
+  it("is case-insensitive and rewrites every occurrence", () => {
+    const out = neutralizeBlockedSystemInstructionLiterals("You are opencode. YOU ARE OPENCODE.");
+    expect(out).not.toMatch(/you are opencode/i);
+  });
+
+  it("leaves the accepted variants alone", () => {
+    for (const text of ["You are an opencode agent", "You are a helpful assistant", "I am opencode"]) {
+      expect(neutralizeBlockedSystemInstructionLiterals(text)).toBe(text);
+    }
+  });
+});
+
 describe("neutralizeBlockedSystemInstructionLiterals", () => {
   // The backend answers 429 for this exact literal in systemInstruction
   // (measured against daily-cloudcode-pa.googleapis.com). The spaced form
