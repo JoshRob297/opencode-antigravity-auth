@@ -67,32 +67,6 @@ export const OPENCODE_MODEL_DEFINITIONS: OpencodeModelDefinitions = {
       high: { thinkingLevel: "high" },
     },
   },
-  "antigravity-claude-sonnet-4-6": {
-    name: "Claude Sonnet 4.6 (Antigravity)",
-    limit: { context: 200000, output: 64000 },
-    modalities: DEFAULT_MODALITIES,
-    // No variants on purpose. Sonnet 4.6 is non-thinking for this backend: only ids
-    // carrying "thinking" get a budget (isClaudeThinkingModel), and the request path
-    // discards any client-sent thinkingConfig for this model. Advertising tiers here
-    // put four inert entries in the picker, so they were removed instead of being
-    // silently ignored. Adding them back needs a backend id that actually thinks.
-  },
-  "antigravity-claude-opus-4-6-thinking": {
-    name: "Claude Opus 4.6 Thinking (Antigravity)",
-    limit: { context: 200000, output: 64000 },
-    modalities: DEFAULT_MODALITIES,
-    variants: {
-      low: { thinkingConfig: { thinkingBudget: 8192 } },
-      medium: { thinkingConfig: { thinkingBudget: 16384 } },
-      high: { thinkingConfig: { thinkingBudget: 24576 } },
-      max: { thinkingConfig: { thinkingBudget: 32768 } },
-    },
-  },
-  "antigravity-gpt-oss-120b-medium": {
-    name: "GPT-OSS 120B (Antigravity)",
-    limit: { context: 131072, output: 32768 },
-    modalities: DEFAULT_MODALITIES,
-  },
 };
 
 export interface KnownAntigravityModelSpec {
@@ -106,11 +80,17 @@ export interface KnownAntigravityModelSpec {
  * (`fetchAvailableModels` -> `agentModelSorts` / `groupedModels`) across both
  * consumer and full-entitlement accounts (measured 2026-11-29).
  *
- * Models gated by per-account grants (`neon`, `carbon`, `argon`, `claude-*-5-5`)
- * stay out of `OPENCODE_MODEL_DEFINITIONS` so accounts without them do not send
- * requests that fail 404; `model_discovery` surfaces them only when an active,
+ * Models gated by per-account grants (`neon`, `carbon`, `claude-*-5-5`) stay out
+ * of `OPENCODE_MODEL_DEFINITIONS` so accounts without them do not send requests
+ * that fail 404; `model_discovery` surfaces them only when an active,
  * non-suspended account advertises them, and reads their real limits here if a
  * payload omits them.
+ *
+ * Retired models are deliberately absent. Measured 2026-12-04: `claude-sonnet-4-6`
+ * and `claude-opus-4-6-thinking` answer `200` with "no longer available" (or `404`
+ * on accounts without the 5.5 grant), `gpt-oss-120b-medium` answers `404` on every
+ * account, and `gemini-4-argon-*` answers `404`. Google's model selector stopped
+ * listing them too, so they are not registered.
  */
 export const KNOWN_ANTIGRAVITY_MODEL_SPECS: Record<string, KnownAntigravityModelSpec> = {
   "gemini-4-hydrogen": {
@@ -128,11 +108,6 @@ export const KNOWN_ANTIGRAVITY_MODEL_SPECS: Record<string, KnownAntigravityModel
     limit: { context: 1048576, output: 262144 },
     tiers: ["low", "medium", "high"],
   },
-  "gemini-4-argon": {
-    displayName: "Gemini 4 Argon (Antigravity)",
-    limit: { context: 1048576, output: 65536 },
-    tiers: ["low", "medium", "high"],
-  },
   "gemini-3.8-flash": {
     displayName: "Gemini 3.8 Flash (Antigravity)",
     limit: { context: 1048576, output: 65536 },
@@ -147,18 +122,6 @@ export const KNOWN_ANTIGRAVITY_MODEL_SPECS: Record<string, KnownAntigravityModel
     displayName: "Claude Sonnet 5.5 (Antigravity)",
     limit: { context: 1000000, output: 128000 },
     tiers: ["low", "medium", "high"],
-  },
-  "claude-opus-4-6-thinking": {
-    displayName: "Claude Opus 4.6 Thinking (Antigravity)",
-    limit: { context: 200000, output: 64000 },
-  },
-  "claude-sonnet-4-6": {
-    displayName: "Claude Sonnet 4.6 (Antigravity)",
-    limit: { context: 200000, output: 64000 },
-  },
-  "gpt-oss-120b-medium": {
-    displayName: "GPT-OSS 120B (Medium)",
-    limit: { context: 131072, output: 32768 },
   },
 };
 

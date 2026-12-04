@@ -1,5 +1,37 @@
 # Changelog
 
+## 2.9.19
+
+### Removed
+
+- **Modelos retirados fuera del catálogo.** Google quitó Claude 4.6 (Sonnet y
+  Opus), GPT-OSS 120B y Gemini 4 Argon de Antigravity; el selector oficial
+  (<https://antigravity.google/docs/models>, verificado el 2026-12-04 contra la
+  App v2.38.0) ya no los lista y el backend responde `404` o un `200` cuyo único
+  texto es un aviso de retiro. Dejaron de registrarse: `OPENCODE_MODEL_DEFINITIONS`
+  queda en `antigravity-gemini-4-hydrogen` y `antigravity-gemini-3.8-flash`, y
+  `KNOWN_ANTIGRAVITY_MODEL_SPECS` conserva Hydrogen, 3.8 Flash, Neon, Carbon,
+  Sonnet 5.5 y Opus 5.5. El picker ya no ofrece cosas muertas.
+- **Argon fuera del inventario.** Respondía `404` en las cuentas medidas y su grant
+  ya no resuelve; Google lo consolidó en Neon.
+
+### Docs
+
+- `README.md` y `README.es.md`: la sección "Qué cambia este fork" / "What this fork
+  changes" y "Qué obtienes" resaltaban el catálogo viejo (Claude 4.6, GPT-OSS). Ahora
+  destacan los modelos vivos -Hydrogen y 3.8 Flash universales, Neon / Carbon /
+  Claude 5.5 con grant- y nombran los retirados solo como retirados. La tabla de
+  modelos y el bloque de configuración manual se reescribieron con el catálogo real.
+- `docs/ANTIGRAVITY_API_SPEC.md`: nueva sección "Deprecated and retired models" con
+  el estado medido de cada id retirado y la fuente oficial, más el aviso de que el
+  retiro llega con **HTTP 200**, no con un status de error.
+
+### Verified
+
+- Discovery sobre el pool vivo sigue detectando Neon, Carbon, Sonnet 5.5 y Opus 5.5
+  con sus variantes correctas.
+- Tests: 55 suites, 1,296 pass, 25 todo.
+
 ## 2.9.18
 
 ### Fixed

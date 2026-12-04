@@ -12,23 +12,23 @@
 
 > [!IMPORTANT]
 > **Project Status (October 2026) - measured, not assumed.**
-> - **Gemini 4 ("Argon") works, and the grant is per account.** Measured 2026-10-31: an account that `loadCodeAssist` reports as `free-tier` received the full Argon grant (`modelVersion: gemini-4-argon-trial` plus its own `Gemini 4 Argon` weekly bucket), while two other accounts only received the `gemini-4-argon-disabled` placeholder and answer `404` for the real ids. Do not infer access from the plan name: enable [`model_discovery`](#model-discovery) and confirm with `antigravity_quota`.
-> - **Argon has its own quota bucket.** Two 32k-token Argon calls moved `gemini-argon-wtu-weekly` from 98.75% to 97.75% while `gemini-weekly` and `gemini-5h` did not move at all. Argon is not billed against Gemini Flash/Pro.
-> - **Rotation is entitlement-aware.** Each account's model catalog is measured and cached, and selection skips accounts that provably lack the requested model. Argon only goes to the account that has it; `gemini-3.8-flash` keeps using every account.
-> - **Claude quota is per family, not per generation.** Free accounts do have Claude quota, but it covers `claude-*-4-6` and GPT-OSS; Claude 5.5 answers `404` there. `antigravity_quota` reports both generations separately.
-> - **Claude 4.6 is being retired.** On the entitled account `claude-sonnet-4-6` already answers `200` with "Claude Sonnet 4.6 is no longer available. Please switch to Claude Sonnet 5.5."; Free accounts still serve it. Google's announced date is **2026-11-02**, and `model_discovery` surfaces the 5.5 successors without a plugin release.
-> - **Use Argon moderately.** Measure it: ~1% of its weekly bucket per 65k input tokens, versus a Flash bucket that is effectively free at the margin. Keep **Gemini 3.8 Flash** as the high-volume workhorse.
+> - **Retired: Gemini 4 Argon.** Kept here only as a record of how grants behave; it no longer answers (`404`). Measured 2026-10-31, when it was live: an account that `loadCodeAssist` reports as `free-tier` received the full Argon grant (`modelVersion: gemini-4-argon-trial` plus its own `Gemini 4 Argon` weekly bucket), while two other accounts only received the `gemini-4-argon-disabled` placeholder and answer `404` for the real ids. Do not infer access from the plan name: enable [`model_discovery`](#model-discovery) and confirm with `antigravity_quota`.
+> - **Argon had its own quota bucket.** Two 32k-token Argon calls moved `gemini-argon-wtu-weekly` from 98.75% to 97.75% while `gemini-weekly` and `gemini-5h` did not move at all. Argon is not billed against Gemini Flash/Pro.
+> - **Rotation is entitlement-aware.** Each account's model catalog is measured and cached, and selection skips accounts that provably lack the requested model, so a Neon or Claude 5.5 request never lands on an account that would answer `404`.
+> - **Gemini 4 Hydrogen is the universal workhorse.** It is `agy`'s default and answers on every plan, with four thinking levels (`low` -> `xhigh`).
+> - **Newer models are grant-gated, and discovery finds them.** Gemini 4 **Neon** and **Carbon** and **Claude Sonnet/Opus 5.5** appear only on the accounts that hold the grant; `model_discovery` registers them per account without waiting for a plugin release.
+> - **Retired models are gone.** Claude 4.6 (Sonnet and Opus) and GPT-OSS 120B were removed by Google; Google's model selector no longer lists them. They are no longer registered, so remove them from your config if you still reference them.
 
 ---
 
 ### What this fork changes
 
 - **OpenCode v1 and v2 in one entrypoint.** A callable v1 factory plus native v2 `.setup()`, with models, variants, tools and slash commands registered through the v2 registries.
-- **Real Antigravity model catalog (strict `agy` CLI mirror).** The universal core is Gemini 4 Hydrogen, Gemini 3.8 Flash, the Claude 4.6 pair and GPT-OSS 120B; grant-gated models (`Gemini 4 Neon/Carbon/Argon`, `Claude 5.5`) are registered by `model_discovery` from `fetchAvailableModels` using `agentModelSorts`, matching only what the official `agy` CLI selector exposes and excluding internal monitor/worker/orchestrator ids (`-sonar`, `worker-agy`, `gemini-pro-orchestrator*`).
+- **Real Antigravity model catalog (strict `agy` CLI mirror).** The universal core is **Gemini 4 Hydrogen** and **Gemini 3.8 Flash**; the newest models - **Gemini 4 Neon**, **Gemini 4 Carbon** and **Claude Sonnet/Opus 5.5** - are registered by `model_discovery` from `fetchAvailableModels` using `agentModelSorts` whenever an account in the pool holds the grant, matching only what the official `agy` CLI selector exposes and excluding internal monitor/worker/orchestrator ids (`-sonar`, `worker-agy`, `gemini-pro-orchestrator*`). Retired models (Claude 4.6, GPT-OSS 120B, Argon) are not registered.
 - **Official CLI client signature.** Requests present `antigravity/cli/<version> (aidev_client; ...)`, resolved at startup from the CLI auto-updater. Without it the backend answers `404 NOT_FOUND` for the newer Gemini lines - which is also why a stale signature used to look like "preview access not enabled". Version and build id come from one table (`1.5.24` / `cl=1035940972` today); a version whose build id is unknown is ignored instead of pairing a new version with an old `cl`, and `/antigravity-stats` warns when the table is behind the CLI.
 - **Multi-account pool with entitlement-aware rotation.** Per-account quota, health and measured model catalog; failover on `429`, `403`, transport drops and `404` misses; account cooldowns and circuit breakers so a bad account cannot poison the pool.
 - **Account-level suspension handling.** A `403 violation of Terms of Service` is not retried: the account is disabled, persisted as `suspended`, excluded from rotation, and reported as `SUSPENDED` / `(suspended)` instead of a healthy 100%.
-- **Dual-window quota reporting.** `antigravity_quota` and `/antigravity-quota` show 5h and weekly windows per model family (Gemini, Claude/GPT, Gemini 4 Argon), short reset countdowns, a truthful `USABLE` flag and the measured capabilities of each account.
+- **Dual-window quota reporting.** `antigravity_quota` and `/antigravity-quota` show 5h and weekly windows per model family (Gemini, Claude, Gemini 4 Argon while it was live), short reset countdowns, a truthful `USABLE` flag and the measured capabilities of each account.
 - **Thinking tiers and Claude signatures.** Tiered backend ids, thinking budgets for Claude, signature caching and recovery for interrupted tool loops.
 - **Safety controls.** Configurable `safety_level`, plus `safety_shield` to surface and rotate on Google safety telemetry.
 - **Session resilience.** Historical tool-response pruning, transport-drop circuit breaker and retry instrumentation.
@@ -36,11 +36,11 @@
 
 ---
 
-Enable OpenCode to authenticate against **Antigravity** (Google's IDE) via OAuth so you can use Antigravity rate limits to run `gemini-3.8-flash`, the Claude line (`4.6` today, `5.5` on accounts that have it) and `gpt-oss-120b`, plus whatever newer model your account is granted - Gemini 4 Argon included - with your Google credentials.
+Enable OpenCode to authenticate against **Antigravity** (Google's IDE) via OAuth so you can use Antigravity rate limits to run **Gemini 4 Hydrogen**, **Gemini 3.8 Flash**, and the newest grant-gated models - **Gemini 4 Neon**, **Gemini 4 Carbon** and **Claude Sonnet/Opus 5.5** - with your Google credentials.
 
 ## What You Get
 
-- **Gemini 3.8 Flash**, **Claude Opus/Sonnet 4.6**, **GPT-OSS 120B** via Google OAuth, plus **Gemini 4 Argon** and **Claude 5.5** for the accounts that are granted them (discovered per account, not hardcoded)
+- **Gemini 4 Hydrogen** and **Gemini 3.8 Flash** on every plan, plus **Gemini 4 Neon**, **Gemini 4 Carbon** and **Claude Sonnet/Opus 5.5** for the accounts that are granted them (discovered per account, not hardcoded)
 - **Multi-account support** — add multiple Google accounts, auto-rotates when rate-limited
 - **Request Normalization & Clean Feedback** — optimized parameters prevent false-positives on development tasks; clean one-line message on filter notices
 - **Slash Commands** — `/antigravity-quota` to inspect dual-window limits, and `/antigravity-stats` for instant local metrics
@@ -151,7 +151,7 @@ Live smoke test (manual, uses your OAuth accounts, never CI):
 
 ```bash
 npm run verify:live                      # first enabled account, 3 models
-npm run verify:live -- --all --model gemini-3.8-flash-high
+npm run verify:live -- --all --model gemini-3.8-flash-tiered
 ```
 
 ```json
@@ -203,21 +203,17 @@ complaint, which is why it stays documented for setups that ship a working one.
 
 | Model | Variants | Description |
 |---|---|---|
-| `antigravity-gemini-4-hydrogen` | `low`, `medium`, `high`, `xhigh` | **Gemini 4 Hydrogen** — `agy` default; 1M context / 262k output |
-| `antigravity-gemini-3.8-flash` | `low`, `medium`, `high` | **Gemini 3.8 Flash** — 1M context / 65k output (`Leaving Soon` in `agy`) |
-| `antigravity-claude-sonnet-4-6` | — | Claude Sonnet 4.6 — retiring on grant accounts (200k / 64k). Non-thinking: no tiers |
-| `antigravity-claude-opus-4-6-thinking` | `low`, `medium`, `high`, `max` | Claude Opus 4.6 with extended thinking; 200k / 64k |
-| `antigravity-gpt-oss-120b-medium` | — | GPT-OSS 120B (Medium), open weights; 131k context / 32k output |
+| `antigravity-gemini-4-hydrogen` | `low`, `medium`, `high`, `xhigh` | **Gemini 4 Hydrogen** — `agy` default on every plan; 1M context / 262k output |
+| `antigravity-gemini-3.8-flash` | `low`, `medium`, `high` | **Gemini 3.8 Flash** — fast everyday model; 1M context / 65k output. Served as one `gemini-3.8-flash-tiered` id |
 | `antigravity-gemini-4-neon` | `low`, `medium`, `high`, `xhigh` | **Gemini 4 Neon** — discovery-registered when granted; 1M / 262k |
 | `antigravity-gemini-4-carbon` | `low`, `medium`, `high` | **Gemini 4 Carbon** — discovery-registered when granted; 1M / 262k |
-| `antigravity-gemini-4-argon` | `low`, `medium`, `high` | **Gemini 4 Argon** — discovery-registered when granted; 1M / 65k |
-| `antigravity-claude-sonnet-5-5` | `low`, `medium`, `high` | Claude Sonnet 5.5 — discovery-registered when granted; 1M context / 128k output |
-| `antigravity-claude-opus-5-5` | `low`, `medium`, `high` | Claude Opus 5.5 — discovery-registered when granted; 1M context / 128k output |
+| `antigravity-claude-sonnet-5-5` | `low`, `medium`, `high` | **Claude Sonnet 5.5** — discovery-registered when granted; 1M context / 128k output |
+| `antigravity-claude-opus-5-5` | `low`, `medium`, `high` | **Claude Opus 5.5** — discovery-registered when granted; 1M context / 128k output |
 
 > [!WARNING]
-> **Gemini 4 Argon and both Claude 5.5 models spend quota much faster** than the rest of the list: a single long turn can cost what a whole day of Gemini 3.8 Flash costs. Work on `low` / `medium` and keep `high` / `max` for the hard problems.
+> **The frontier models spend quota much faster** than Hydrogen or 3.8 Flash: a single long turn on Neon, Carbon or Claude 5.5 can cost what a whole day of Hydrogen costs. Work on `low` / `medium` and keep `high` / `xhigh` for the hard problems.
 
-The first five are curated (`OPENCODE_MODEL_DEFINITIONS`). Everything after them is **learned
+The first two are curated (`OPENCODE_MODEL_DEFINITIONS`). Everything after them is **learned
 only from `agy`'s user-selectable catalog** (`agentModelSorts`) by `model_discovery`: ids that
 share a base and differ by a thinking suffix become one entry with its variants, and internal
 deployments (`gemini-4-hydrogen-sonar`, `gemini-flash-worker-agy`, `gemini-pro-orchestrator*`,
@@ -228,10 +224,10 @@ pick.
 
 Measured against a full-entitlement account (`fetchAvailableModels` -> `agentModelSorts` /
 `groupedModels`), `agy` exposes **Gemini 4 Neon** (`1M / 262k`, up to `xhigh`), **Gemini 4
-Carbon** (`1M / 262k`), **Gemini 4 Argon** (`1M / 65k`) and **Claude Opus/Sonnet 5.5**
-(`1M / 128k`) to accounts that hold those grants, while standard consumer accounts receive
-`*-disabled` placeholders. Discovery registers them automatically only when at least one
-enabled, non-suspended account in your pool carries the grant.
+Carbon** (`1M / 262k`) and **Claude Opus/Sonnet 5.5** (`1M / 128k`) to accounts that hold those
+grants, while standard consumer accounts receive `*-disabled` placeholders. Discovery registers
+them automatically only when at least one enabled, non-suspended account in your pool carries
+the grant.
 
 <details>
 <summary><b>Manual models configuration (Optional / Advanced)</b></summary>
@@ -255,25 +251,16 @@ In OpenCode v2 this is **not required** because the plugin registers all models 
             "high": { "thinkingLevel": "high" }
           }
         },
-        "antigravity-claude-sonnet-4-6": {
-          "name": "Claude Sonnet 4.6 (Antigravity)",
-          "limit": { "context": 200000, "output": 64000 },
-          "modalities": { "input": ["text", "image", "pdf"], "output": ["text"] }
-        },
-        "antigravity-claude-opus-4-6-thinking": {
-          "name": "Claude Opus 4.6 Thinking (Antigravity)",
-          "limit": { "context": 200000, "output": 64000 },
+        "antigravity-gemini-4-hydrogen": {
+          "name": "Gemini 4 Hydrogen (Antigravity)",
+          "limit": { "context": 1048576, "output": 262144 },
           "modalities": { "input": ["text", "image", "pdf"], "output": ["text"] },
           "variants": {
-            "low": { "thinkingConfig": { "thinkingBudget": 8192 } },
-            "medium": { "thinkingConfig": { "thinkingBudget": 16384 } },
-            "max": { "thinkingConfig": { "thinkingBudget": 32768 } }
+            "low": { "thinkingLevel": "low" },
+            "medium": { "thinkingLevel": "medium" },
+            "high": { "thinkingLevel": "high" },
+            "xhigh": { "thinkingConfig": { "thinkingBudget": 28672 } }
           }
-        },
-        "antigravity-gpt-oss-120b-medium": {
-          "name": "GPT-OSS 120B (Antigravity)",
-          "limit": { "context": 131072, "output": 32768 },
-          "modalities": { "input": ["text", "image", "pdf"], "output": ["text"] }
         }
       }
     }
@@ -296,12 +283,12 @@ The Antigravity backend reports which models each account can use. With `model_d
 }
 ```
 
-- **If any account in the pool has Argon or Claude 5.5, they show up.** Gemini 4 Argon and the Claude Sonnet/Opus 5.5 successors are on the forward-only rule, and the catalog is taken as the **union of every account**: one entitled account is enough for the selector entry to appear. Access is granted per account, not by plan name - measured on 2026-10-31, an account reporting `free-tier` to `loadCodeAssist` still received the full Argon grant (`modelVersion: gemini-4-argon-trial` plus its own `Gemini 4 Argon` quota bucket). Discovery never claims support: it mirrors what the backend grants.
+- **If any account in the pool has Neon, Carbon or Claude 5.5, they show up.** Those models are on the forward-only rule, and the catalog is taken as the **union of every account**: one entitled account is enough for the selector entry to appear. Access is granted per account, not by plan name - an account reporting `free-tier` to `loadCodeAssist` can still hold a grant. Discovery never claims support: it mirrors what the backend grants.
 - **One selector entry per family, tiers as variants.** The backend exposes one id per thinking tier (`gemini-4-argon-low|medium|high`, `claude-sonnet-5-5-low|medium|high`); the plugin registers a single model (`antigravity-gemini-4-argon`, `antigravity-claude-sonnet-5-5`) with a `low|medium|high` variant picker instead of three near-identical rows. Limits come from the backend when it declares them (Claude 5.5 reports 1M context / 128k output).
-- **Rotation is entitlement-aware.** Each account's catalog is measured from `fetchAvailableModels` and cached on disk, and account selection skips any account that provably lacks the requested model - so an Argon request never lands on a Free/AI Plus account that would answer `404 NOT_FOUND`, while that same account keeps serving **Gemini 3.8 Flash**, which every plan has. A `404` that still happens rotates to the next account (bounded to one attempt per account) instead of surfacing a misleading "request preview access" error.
-- **Quota notice on frontier models:** Be advised that invoking **Gemini 4 Argon** burns through your 5-hour and weekly Antigravity quotas much faster than Flash models. Use it moderately for architectural decisions or tough problems, and keep **Gemini 3.8 Flash** as the high-throughput everyday engine.
-- **Claude 5.5 carries an account-side safety monitor.** Measured 2026-10-31: a long agent prompt (17k tokens of security-oriented system instructions) is answered with `finishReason: SAFETY` and an empty text part. Argon and Flash serve the same prompt normally. The plugin now turns that empty payload into an explicit "blocked by the model's filters" message instead of an opaque provider error.
-- **Forward-only.** Anything older than the curated workhorses (`gemini-3.8-flash`, Claude 4.6) stays out, curated ids are never duplicated, and ids measured as dead, retired, internal or `-disabled` are filtered by a denylist. A `200` from the backend is not treated as proof of usability.
+- **Rotation is entitlement-aware.** Each account's catalog is measured from `fetchAvailableModels` and cached on disk, and account selection skips any account that provably lacks the requested model - so a Neon or Claude 5.5 request never lands on a Free/AI Plus account that would answer `404 NOT_FOUND`, while that same account keeps serving **Gemini 4 Hydrogen**, which every plan has. A `404` that still happens rotates to the next account (bounded to one attempt per account) instead of surfacing a misleading "request preview access" error.
+- **Quota notice on frontier models:** Be advised that invoking **Gemini 4 Neon**, **Carbon** or **Claude 5.5** burns through your 5-hour and weekly Antigravity quotas much faster than Hydrogen. Use them for architectural decisions or tough problems, and keep **Gemini 4 Hydrogen** as the high-throughput everyday engine.
+- **Claude 5.5 carries an account-side safety monitor.** Measured 2026-10-31: a long agent prompt (17k tokens of security-oriented system instructions) is answered with `finishReason: SAFETY` and an empty text part. Hydrogen and 3.8 Flash serve the same prompt normally. The plugin now turns that empty payload into an explicit "blocked by the model's filters" message instead of an opaque provider error.
+- **Forward-only.** Anything older than the curated workhorses stays out, curated ids are never duplicated, and ids measured as dead, retired, internal or `-disabled` are filtered by a denylist. A `200` from the backend is not treated as proof of usability: retired ids keep answering `200` with a "no longer available" notice, which is exactly how Claude 4.6 looked before removal.
 - **Best-effort.** If the catalog lookup fails, the curated catalog is used and startup is unaffected.
 
 Full behavior, limits and caveats: [docs/CONFIGURATION.md](docs/CONFIGURATION.md#model-discovery).
