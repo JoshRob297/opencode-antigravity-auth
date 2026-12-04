@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.9.18
+
+### Fixed
+
+- **`verify-live` daba falso verde en modelos retirados.** El backend sigue
+  respondiendo `200` para ids decomisionados: `claude-sonnet-4-6` devuelve `200`
+  cuyo unico texto es "Claude Sonnet 4.6 is no longer available. Please switch to
+  Claude Sonnet 5.5.". El script trataba cualquier `200` como sano, asi que
+  reportaba `9/9 checks passed` con tres de los cinco modelos curados inservibles.
+  Ahora un `200` cuyo texto traiga aviso de retiro se reporta como `DEAD` y cuenta
+  como fallo. La lista por defecto sondea `gemini-3.8-flash-tiered` (el id vigente
+  desde el rename del 2026-12-04) en vez del retirado `gemini-3.8-flash-high`.
+  Medido: `8/9` con el `DEAD` visible, donde antes salia un `9/9` limpio.
+
 ## 2.9.17
 
 ### Fixed
