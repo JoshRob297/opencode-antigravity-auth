@@ -1,0 +1,207 @@
+import { describe, expect, it } from "vitest";
+import { cloudCodeSseToInteractionsSse, isInteractionsRequest } from "./interactions-stream";
+
+/**
+ * OpenCode 2.4.4 parses `google-interactions` frames. Every assertion here is
+ * about the frame contract it enforces, using a Cloud Code body captured from a
+ * live request so the shapes match what the backend really sends.
+ */
+
+const cloudSse = (obj: unknown) => `data: ${JSON.stringify(obj)}\n\n`;
+
+const textBody =
+  cloudSse({
+    response: {
+      candidates: [{ content: { parts: [{ text: "Listo. " }] } }],
+      usageMetadata: { promptTokenCount: 10, totalTokenCount: 12 },
+    },
+  }) +
+  cloudSse({
+    response: {
+      candidates: [{ content: { parts: [{ thoughtSignature: "sig", text: "" }] }, finishReason: "STOP" }],
+      usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 2, totalTokenCount: 12 },
+      modelVersion: "gemini-4-hydrogen",
+    },
+  });
+
+function frames(sse: string): Array<Record<string, any>> {
+  return sse
+    .split("\n")
+    .filter((line) => line.startsWith("data:"))
+    .map((line) => JSON.parse(line.slice(5).trim()));
+}
+
+describe("cloudCodeSseToInteractionsSse", () => {
+  it("opens with interaction.created and closes with interaction.completed", () => {
+    const out = frames(cloudCodeSseToInteractionsSse(textBody, { interactionId: "i1" }));
+    expect(out[0]?.event_type).toBe("interaction.created");
+    expect(out.at(-1)?.event_type).toBe("interaction.completed");
+    expect(out.at(-1)?.interaction?.status).toBe("completed");
+  });
+
+  it("emits a text step with the assistant output", () => {
+    const out = frames(cloudCodeSseToInteractionsSse(textBody, { interactionId: "i1" }));
+    const start = out.find((f) => f.event_type === "step.start");
+    expect(start?.step?.type).toBe("model_output");
+    const delta = out.find((f) => f.event_type === "step.delta" && f.delta?.type === "text");
+    expect(delta?.delta?.text).toBe("Listo. ");
+  });
+
+  it("keeps reasoning in a thought step, not as assistant text", () => {
+    const body = cloudSse({
+      response: {
+        candidates: [{ content: { parts: [{ thought: true, text: "pensando" }] } }],
+      },
+    });
+    const out = frames(cloudCodeSseToInteractionsSse(body, { interactionId: "i1" }));
+    const start = out.find((f) => f.event_type === "step.start" && f.step?.type === "thought");
+    expect(start).toBeDefined();
+    expect(out.some((f) => f.delta?.type === "thought_summary" && f.delta.content.text === "pensando")).toBe(true);
+  });
+
+  it("turns a functionCall into a function_call step with arguments", () => {
+    const body = cloudSse({
+      response: {
+        candidates: [
+          {
+            content: {
+              parts: [{ functionCall: { name: "read_file", args: { path: "a.ts" } } }],
+            },
+          },
+        ],
+      },
+    });
+    const out = frames(cloudCodeSseToInteractionsSse(body, { interactionId: "i1" }));
+    const start = out.find((f) => f.event_type === "step.start");
+    expect(start?.step?.type).toBe("function_call");
+    expect(start?.step?.name).toBe("read_file");
+    // The frames carry arguments as an object; OpenCode rejects a JSON string.
+    expect(start?.step?.arguments).toEqual({ path: "a.ts" });
+    // No arguments_delta: OpenCode appends it to the step payload, which
+    // duplicated the JSON and broke the tool call.
+    expect(out.some((f) => f.delta?.type === "arguments_delta")).toBe(false);
+  });
+
+  it("reports requires_action when the turn ended in a function call", () => {
+    // Otherwise the client treats the tool call as the final answer and loops.
+    const body = cloudSse({
+      response: {
+        candidates: [{ content: { parts: [{ functionCall: { name: "read", args: { path: "f.txt" } } }] } }],
+      },
+    });
+    const out = frames(cloudCodeSseToInteractionsSse(body, { interactionId: "i1" }));
+    expect(out.at(-1)?.interaction?.status).toBe("requires_action");
+  });
+
+  it("still reports completed for a plain text answer", () => {
+    const out = frames(cloudCodeSseToInteractionsSse(textBody, { interactionId: "i1" }));
+    expect(out.at(-1)?.interaction?.status).toBe("completed");
+  });
+
+  it("carries usage into interaction.completed", () => {
+    const out = frames(cloudCodeSseToInteractionsSse(textBody, { interactionId: "i1" }));
+    expect(out.at(-1)?.interaction?.usage).toMatchObject({
+      total_input_tokens: 10,
+      total_output_tokens: 2,
+      total_tokens: 12,
+    });
+  });
+
+  it("surfaces an error envelope as an error frame", () => {
+    const body = cloudSse({ error: { code: 429, status: "RESOURCE_EXHAUSTED", message: "quota" } });
+    const out = frames(cloudCodeSseToInteractionsSse(body, { interactionId: "i1" }));
+    const err = out.find((f) => f.event_type === "error");
+    expect(err?.error?.message).toBe("quota");
+  });
+
+  it("ignores malformed lines instead of throwing", () => {
+    const body = "data: {not json}\n\ndata: [DONE]\n\n";
+    expect(() => cloudCodeSseToInteractionsSse(body, { interactionId: "i1" })).not.toThrow();
+  });
+
+  it("every emitted frame uses a known event_type", () => {
+    const known = new Set([
+      "step.start",
+      "step.delta",
+      "step.stop",
+      "interaction.created",
+      "interaction.status_update",
+      "interaction.completed",
+      "error",
+    ]);
+    for (const frame of frames(cloudCodeSseToInteractionsSse(textBody, { interactionId: "i1" }))) {
+      expect(known.has(frame.event_type)).toBe(true);
+    }
+  });
+});
+
+describe("isInteractionsRequest", () => {
+  it("detects the Interactions endpoint and nothing else", () => {
+    expect(isInteractionsRequest("https://generativelanguage.googleapis.com/v1beta/interactions")).toBe(true);
+    expect(
+      isInteractionsRequest("https://generativelanguage.googleapis.com/v1beta/models/x:streamGenerateContent"),
+    ).toBe(false);
+    expect(isInteractionsRequest(undefined)).toBe(false);
+  });
+});
+
+describe("bare candidates shape", () => {
+  it("parses the unwrapped body the daily host returns", () => {
+    // Measured 2026-12-04: daily-cloudcode-pa answers `{"candidates":[...]}`
+    // without the `{"response": ...}` wrapper. Expecting only the wrapper made
+    // the translated stream empty even though the backend produced text.
+    const body =
+      `data: ${JSON.stringify({
+        candidates: [{ content: { role: "model", parts: [{ text: "Hola." }] } }],
+        usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 2, totalTokenCount: 12 },
+        modelVersion: "gemini-4-hydrogen",
+      })}\n\n`;
+    const out = frames(cloudCodeSseToInteractionsSse(body, { interactionId: "i1" }));
+    const delta = out.find((f) => f.event_type === "step.delta" && f.delta?.type === "text");
+    expect(delta?.delta?.text).toBe("Hola.");
+  });
+});
+
+describe("translateInteractionsBody (tool traffic)", () => {
+  /**
+   * Interactions sends tool traffic as top-level entries, not inside `content`.
+   * Dropping them made the model re-issue the same call forever, which is the
+   * `→ Read f.txt` loop observed on 2026-12-04.
+   */
+  it("maps a top-level function_call onto a model turn", async () => {
+    const { translateInteractionsBody } = await import("../plugin/request");
+    const translated = translateInteractionsBody({
+      input: [{ type: "function_call", id: "c1", name: "read", arguments: { path: "f.txt" } }],
+    });
+    const contents = (translated as any).contents;
+    expect(contents[0].role).toBe("model");
+    expect(contents[0].parts[0].functionCall).toEqual({ name: "read", args: { path: "f.txt" } });
+  });
+
+  it("maps a top-level function_result onto a user turn", async () => {
+    const { translateInteractionsBody } = await import("../plugin/request");
+    const translated = translateInteractionsBody({
+      input: [
+        { type: "function_call", id: "c1", name: "read", arguments: { path: "f.txt" } },
+        { type: "function_result", call_id: "c1", name: "read", result: { content: "hola mundo" } },
+      ],
+    });
+    const contents = (translated as any).contents;
+    expect(contents[1].role).toBe("user");
+    expect(contents[1].parts[0].functionResponse.name).toBe("read");
+    expect(contents[1].parts[0].functionResponse.response).toEqual({ content: "hola mundo" });
+  });
+
+  it("keeps a user turn and a tool turn in order", async () => {
+    const { translateInteractionsBody } = await import("../plugin/request");
+    const translated = translateInteractionsBody({
+      input: [
+        { type: "user_input", content: [{ type: "text", text: "lee f.txt" }] },
+        { type: "function_call", id: "c1", name: "read", arguments: { path: "f.txt" } },
+        { type: "function_result", call_id: "c1", name: "read", result: { content: "x" } },
+      ],
+    });
+    const roles = (translated as any).contents.map((c: any) => c.role);
+    expect(roles).toEqual(["user", "model", "user"]);
+  });
+});

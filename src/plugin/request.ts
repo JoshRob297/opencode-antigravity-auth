@@ -962,6 +962,169 @@ function applyThinkingLevelToWrappedBody(
   }
 }
 
+/**
+ * Translates OpenCode's Interactions API payload into the Cloud Code shape.
+ *
+ * OpenCode 2.4.4 stopped calling `/v1beta/models/<id>:streamGenerateContent` and
+ * started calling `/v1beta/interactions` with a different body (`input`,
+ * `system_instruction`, `generation_config`, `store`). Without this translation
+ * the plugin fell through to "unrecognized URL", forwarded the request untouched,
+ * and Google answered `403 ACCESS_TOKEN_SCOPE_INSUFFICIENT` because an Antigravity
+ * OAuth token is not valid against the native Gemini API.
+ *
+ * Returns `null` when the body does not look like an Interactions payload, so a
+ * caller can fall back to the previous behaviour.
+ */
+export function translateInteractionsBody(parsed: Record<string, unknown>): Record<string, unknown> | null {
+  const input = parsed.input;
+  if (!Array.isArray(input)) {
+    return null;
+  }
+
+  const contents: Array<Record<string, unknown>> = [];
+  for (const turn of input) {
+    if (!turn || typeof turn !== "object") continue;
+    const entry = turn as Record<string, unknown>;
+    const type = String(entry.type ?? "");
+    const role =
+      type === "model_output" || type === "assistant_input" || entry.role === "model"
+        ? "model"
+        : "user";
+
+    // Tool traffic arrives as top-level entries (`{ type: "function_call", id,
+    // name, arguments }` and `{ type: "function_result", call_id, name, result }`),
+    // not inside `content`. Ignoring that shape dropped the tool result from the
+    // conversation, so the model never learned the call had run and OpenCode
+    // re-issued it forever.
+    if (type === "function_call") {
+      contents.push({
+        role: "model",
+        parts: [
+          {
+            functionCall: {
+              name: entry.name,
+              args: entry.arguments ?? entry.args ?? {},
+            },
+          },
+        ],
+      });
+      continue;
+    }
+    if (type === "function_result") {
+      contents.push({
+        role: "user",
+        parts: [
+          {
+            functionResponse: {
+              name: entry.name,
+              response: {
+                ...(entry.result && typeof entry.result === "object"
+                  ? (entry.result as Record<string, unknown>)
+                  : { result: entry.result ?? "" }),
+                ...(entry.is_error === true ? { error: true } : {}),
+              },
+            },
+          },
+        ],
+      });
+      continue;
+    }
+
+    const content = entry.content;
+    const parts: Array<Record<string, unknown>> = [];
+    if (Array.isArray(content)) {
+      for (const part of content) {
+        if (!part || typeof part !== "object") continue;
+        const p = part as Record<string, unknown>;
+        const pType = String(p.type ?? "");
+        if (pType === "text" && typeof p.text === "string") {
+          parts.push({ text: p.text });
+        } else if (pType === "function_call" || pType === "tool_call") {
+          parts.push({
+            functionCall: {
+              name: p.name ?? p.tool_name,
+              args: p.arguments ?? p.args ?? {},
+            },
+          });
+        } else if (pType === "function_response" || pType === "tool_result") {
+          parts.push({
+            functionResponse: {
+              name: p.name ?? p.tool_name,
+              response: p.response ?? p.result ?? {},
+            },
+          });
+        } else if (pType === "inline_data" || pType === "media") {
+          const mime = p.mime_type ?? p.mimeType;
+          const data = p.data;
+          if (typeof mime === "string" && typeof data === "string") {
+            parts.push({ inlineData: { mimeType: mime, data } });
+          }
+        }
+      }
+    } else if (typeof content === "string") {
+      parts.push({ text: content });
+    }
+
+    if (parts.length > 0) {
+      contents.push({ role, parts });
+    }
+  }
+
+  const request: Record<string, unknown> = { contents };
+
+  // `system_instruction` is a plain string here, while Cloud Code wants the
+  // `{ parts: [{ text }] }` wrapper.
+  const system = parsed.system_instruction ?? parsed.systemInstruction;
+  if (typeof system === "string" && system.length > 0) {
+    request.systemInstruction = { parts: [{ text: system }] };
+  } else if (system && typeof system === "object") {
+    request.systemInstruction = system;
+  }
+
+  // Interactions flattens tools into `{ type: "function", name, ... }`; Cloud Code
+  // wants a single `functionDeclarations` array.
+  const tools = parsed.tools;
+  if (Array.isArray(tools) && tools.length > 0) {
+    const declarations = tools
+      .filter((tool): tool is Record<string, unknown> => Boolean(tool) && typeof tool === "object")
+      .filter((tool) => String(tool.type ?? "function") === "function")
+      .map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        parameters: tool.parameters ?? tool.input_schema ?? { type: "object", properties: {} },
+      }))
+      .filter((decl) => typeof decl.name === "string");
+    if (declarations.length > 0) {
+      request.tools = [{ functionDeclarations: declarations }];
+    }
+  }
+
+  // `generation_config` uses snake_case and 256k output, which exceeds what the
+  // backend accepts for several models; the existing pipeline clamps it.
+  const generation = parsed.generation_config ?? parsed.generationConfig;
+  if (generation && typeof generation === "object") {
+    const source = generation as Record<string, unknown>;
+    const config: Record<string, unknown> = {};
+    if (source.max_output_tokens !== undefined) config.maxOutputTokens = source.max_output_tokens;
+    else if (source.maxOutputTokens !== undefined) config.maxOutputTokens = source.maxOutputTokens;
+    if (source.temperature !== undefined) config.temperature = source.temperature;
+    if (source.top_p !== undefined) config.topP = source.top_p;
+    else if (source.topP !== undefined) config.topP = source.topP;
+    if (source.thinking_config && typeof source.thinking_config === "object") {
+      config.thinkingConfig = source.thinking_config;
+    }
+    if (Object.keys(config).length > 0) {
+      request.generationConfig = config;
+    }
+  }
+
+  if (parsed.store === false && request.generationConfig) {
+    // `store` has no Cloud Code equivalent; it is dropped on purpose.
+  }
+
+  return request;
+}
+
 export function prepareAntigravityRequest(
   input: RequestInfo,
   init: RequestInit | undefined,
@@ -1019,6 +1182,41 @@ export function prepareAntigravityRequest(
   headers.delete("x-goog-user-project");
 
   const match = input.match(/\/models\/([^:]+):(\w+)/);
+
+  // OpenCode 2.4.4 posts to `/v1beta/interactions` with the model in the body
+  // instead of the path. Without this branch the request was forwarded untouched
+  // to Google and rejected with `403 ACCESS_TOKEN_SCOPE_INSUFFICIENT`, because an
+  // Antigravity OAuth token cannot call the native Gemini API.
+  if (!match && input.includes("/interactions")) {
+    let translated: Record<string, unknown> | null = null;
+    let bodyModel: string | undefined;
+    try {
+      const parsed = JSON.parse(String(baseInit.body ?? "")) as Record<string, unknown>;
+      bodyModel = typeof parsed.model === "string" ? parsed.model : undefined;
+      translated = translateInteractionsBody(parsed);
+    } catch {
+      translated = null;
+    }
+
+    if (translated && bodyModel) {
+      // Recurse with the canonical URL shape so thinking tiers, safety settings,
+      // session ids and the wrapped body are built exactly as they are for a
+      // `:streamGenerateContent` call. Drops `providerOptions`/`store` on the way.
+      const canonical =
+        `https://generativelanguage.googleapis.com/v1beta/models/${bodyModel}:${STREAM_ACTION}?alt=sse`;
+      return prepareAntigravityRequest(
+        canonical,
+        { ...baseInit, headers, body: JSON.stringify(translated) },
+        accessToken,
+        projectId,
+        endpointOverride,
+        headerStyle,
+        false,
+        options,
+      );
+    }
+  }
+
   if (!match) {
     return {
       request: input,
