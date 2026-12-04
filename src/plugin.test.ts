@@ -385,6 +385,6 @@ describe("verifyAccountAccess (3.3)", () => {
 
     const body = JSON.parse(init.body as string);
     expect(body.model).not.toBe("gemini-3-flash");
-    expect(body.model).toBe("gemini-3.8-flash-low");
+    expect(body.model).toBe("gemini-3.8-flash-tiered");
   });
 });

@@ -69,7 +69,9 @@ const GEMINI_35_FLASH_HIGH_MODEL = "gemini-3-flash-agent";
 const GEMINI_35_FLASH_REGEX = /^gemini-3\.5-flash(?:-(low|high))?$/i;
 const GEMINI_36_FLASH_REGEX = /^gemini-3\.6-flash(?:-(low|medium|high))?$/i;
 const GEMINI_37_FLASH_REGEX = /^gemini-3\.7-flash(?:-(low|medium|high))?$/i;
-const GEMINI_38_FLASH_REGEX = /^gemini-3\.8-flash(?:-(low|medium|high))?$/i;
+const GEMINI_38_FLASH_REGEX = /^gemini-3\.8-flash(?:-tiered)?(?:-(low|medium|high))?$/i;
+/** Single backend id 3.8 Flash is served under since 2026-12-04 (tier in thinkingConfig). */
+const GEMINI_38_FLASH_BACKEND_MODEL = "gemini-3.8-flash-tiered";
 
 // ANTIGRAVITY_ONLY_MODELS removed - all models now default to antigravity
 
@@ -199,22 +201,26 @@ export function resolveAntigravityGemini37FlashBackendModel(
 }
 
 /**
- * Resolves Gemini 3.8 Flash to backend model ID with tier suffix.
- * Backend expects gemini-3.8-flash-{low|medium|high} — valid when the
- * request carries the official Antigravity CLI User-Agent (see request.ts).
+ * Resolves Gemini 3.8 Flash to the backend id the CLI now uses.
+ *
+ * The backend replaced the `gemini-3.8-flash-{low|medium|high}` ids with a single
+ * `gemini-3.8-flash-tiered`, where the thinking level travels in
+ * `generationConfig.thinkingConfig.thinkingLevel` instead of the id suffix.
+ * Measured 2026-12-04 against a live account: `-tiered` answers 200 on
+ * low/medium/high while the three suffixed ids answer 404 NOT_FOUND.
+ *
+ * The tier is therefore no longer part of the return value; `thinkingLevel`
+ * keeps being accepted so every existing call site keeps working.
  */
 export function resolveAntigravityGemini38FlashBackendModel(
   model: string,
-  thinkingLevel?: string,
+  _thinkingLevel?: string,
 ): string | undefined {
   const modelWithoutQuota = model.replace(QUOTA_PREFIX_REGEX, "");
-  const match = modelWithoutQuota.match(GEMINI_38_FLASH_REGEX);
-  if (!match) {
+  if (!GEMINI_38_FLASH_REGEX.test(modelWithoutQuota)) {
     return undefined;
   }
-  const level = (thinkingLevel ?? match[1] ?? "low").toLowerCase();
-  const validLevel = ["low", "medium", "high"].includes(level) ? level : "low";
-  return `gemini-3.8-flash-${validLevel}`;
+  return GEMINI_38_FLASH_BACKEND_MODEL;
 }
 
 /**
