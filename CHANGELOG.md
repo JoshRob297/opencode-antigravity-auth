@@ -1,5 +1,69 @@
 # Changelog
 
+## 2.9.17
+
+### Fixed
+
+- **Gemini 3.8 Flash estaba roto: el backend retiro los ids por tier.** El 2026-12-04
+  `gemini-3.8-flash-{low,medium,high}` pasaron a responder `404 NOT_FOUND`; el modelo se
+  sirve como un unico `gemini-3.8-flash-tiered` y el nivel viaja en
+  `generationConfig.thinkingConfig.thinkingLevel`. `resolveAntigravityGemini38FlashBackendModel`
+  ahora devuelve ese id unico (los sufijos `-low/-medium/-high` de entrada siguen
+  resolviendo, solo cambia el id de salida). Medido en cuenta viva: `-tiered` responde `200`
+  en los tres niveles con `thoughtsTokenCount` real (`-`, `273`, `415`).
+- **`providerOptions` se filtraba al backend.** En el camino de body plano (el que usa
+  OpenCode) y en el de body ya envuelto, el objeto `providerOptions` de OpenCode llegaba
+  al request y el backend rechazaba todo con `400 Invalid JSON payload received. Unknown
+  name "providerOptions"`. Ya se elimina en ambos caminos; el variant se sigue leyendo
+  antes de borrarlo.
+- **Un body ya envuelto perdia la variante de pensamiento.** Cuando el payload llegaba como
+  `{project, request}`, el nivel solo viajaba en el sufijo del id del backend. Al dejar de
+  existir ese sufijo, la variante se perdia en silencio. Ahora se escribe en
+  `generationConfig.thinkingConfig`.
+- **La sonda de `verifyAccountAccess` usaba un id muerto.** Verificaba con
+  `gemini-3.8-flash-low`, que responde `404` desde el 2026-12-04, y por tanto reportaba
+  fallo en cuentas perfectamente sanas. Ahora usa `gemini-3.8-flash-tiered`.
+
+### Added
+
+- **Auto-retest de cuentas suspendidas por ToS.** El 403 "violation of Terms of Service" se
+  marcaba como suspension y no expiraba nunca: una cuenta que Google ya habia
+  reinstaurado seguia fuera de rotacion hasta editar `antigravity-accounts.json` a mano
+  (observado el 2026-12-04 con una cuenta suspendida el 2026-11-25 que respondia `200` en
+  todos los modelos). `src/plugin/suspension-retest.ts` la reintenta cuando el pool se
+  agota: como maximo un probe por cuenta cada 6 h, y solo un `200` cuyo cuerpo demuestre
+  que el backend sirvio el turno limpia la marca (en memoria y en disco). Un 403, un 401,
+  un 5xx o un timeout dejan la cuenta exactamente como estaba. Avisa con un toast cuando
+  una cuenta vuelve.
+- **Encoding de `thinkingLevel` igual al del CLI.** `agy` 1.5.24 envia el enum en
+  mayusculas (`"HIGH"`, `"MEDIUM"`) y codifica `xhigh` como el numero `100`, no como
+  string. El plugin ahora emite ese mismo formato en los caminos de body plano y envuelto.
+
+### Changed
+
+- **Firma del cliente CLI: `1.5.24` / `cl=1035940972`.** La tabla
+  `ANTIGRAVITY_CLI_BUILDS` suma `1.5.24` y `1.5.22`. Ojo: desde 1.5.19 el `cl` del
+  User-Agent ya **no** coincide con el numero del artefacto de release
+  (`1.5.24-5270640559783936` reporta `cl=1035940972`); hay que leerlo de una peticion
+  autenticada real.
+
+### Docs
+
+- `docs/ANTIGRAVITY_API_SPEC.md`: tabla de version/`cl` al 1.5.24, aviso del desacople con
+  el artefacto, 3.8 Flash como id tiered, encoding de `thinkingLevel` medido, y estado
+  real de los modelos curados. Claude 4.6 (Sonnet y Opus) y GPT-OSS 120B responden
+  `200` con "no longer available" o `404` segun la cuenta: se documentan como
+  decommissioned, se mantienen registrados por compatibilidad de configuracion.
+- `docs/AGY-CONTRACT.md`, `docs/MODEL-VARIANTS.md` y `README.md` sincronizados con la
+  captura de 1.5.24.
+
+### Verified
+
+- `verify-live --all`: 9/9 checks en las 3 cuentas vivas.
+- `gemini-4-hydrogen` low/medium/high/xhigh y `gemini-3.8-flash` low/medium/high: `200`.
+- Auto-retest end-to-end simulando las 3 cuentas suspendidas: las 3 se reinstauran.
+- Tests: 55 suites, 1,299 pass, 25 todo.
+
 ## 2.9.16
 
 ### Fixed

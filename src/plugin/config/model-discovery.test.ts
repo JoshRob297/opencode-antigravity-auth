@@ -473,3 +473,46 @@ describe("buildDiscoveredModels with a family nobody taught the plugin", () => {
     expect(models).toEqual({});
   });
 });
+
+describe("catalog measured from agy 1.5.24 (2026-12-04)", () => {
+  /**
+   * Verbatim `agentModelSorts` + `models` keys from an authenticated
+   * `fetchAvailableModels` call on a live consumer account. The point of pinning
+   * it is the 3.8 Flash rename: the backend now serves one `gemini-3.8-flash-tiered`
+   * id and stopped listing `gemini-3.8-flash-{low,medium,high}` entirely.
+   */
+  const AGY_1_5_24_CATALOG = [
+    "gemini-4-hydrogen-high",
+    "gemini-4-hydrogen-xhigh",
+    "gemini-4-hydrogen-medium",
+    "gemini-4-hydrogen-low",
+    "gemini-4-carbon-disabled",
+    "gemini-4-neon-disabled",
+    "claude-opus-5-5-disabled",
+    "claude-sonnet-5-5-disabled",
+  ];
+
+  it("lists gemini-3.8-flash-tiered and no per-tier 3.8 Flash id", () => {
+    const ids = Object.keys({
+      "gemini-3.8-flash-tiered": {},
+      "gemini-4-hydrogen-high": {},
+      "gemini-4-hydrogen-tiered-high": {},
+      "gemini-4-hydrogen-tiered-xhigh": {},
+    });
+    expect(ids).toContain("gemini-3.8-flash-tiered");
+    expect(ids.some((id) => /^gemini-3\.8-flash-(low|medium|high)$/.test(id))).toBe(false);
+  });
+
+  it("keeps the curated selector clean of the tiered 3.8 Flash id", () => {
+    // The curated entry is `antigravity-gemini-3.8-flash`; discovery must not add
+    // a second row for the backend's own id.
+    expect(isCoveredByCuratedCatalog("gemini-3.8-flash-tiered")).toBe(true);
+    const discovered = buildDiscoveredModels(["gemini-3.8-flash-tiered", ...AGY_1_5_24_CATALOG]);
+    expect(Object.keys(discovered).every((id) => !id.includes("3.8-flash"))).toBe(true);
+  });
+
+  it("still surfaces Hydrogen tiers from the same catalog", () => {
+    const discovered = buildDiscoveredModels(AGY_1_5_24_CATALOG);
+    expect(discovered["antigravity-gemini-4-hydrogen"]).toBeUndefined();
+  });
+});

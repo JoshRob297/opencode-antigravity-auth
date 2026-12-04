@@ -104,10 +104,16 @@ same entry:
 
 | CLI version | `cl` |
 |---|---|
+| `1.5.24` | `1035940972` |
+| `1.5.22` | `1034017464` |
 | `1.5.18` | `1030252320` |
 | `1.5.17` | `4823843970351104` |
 | `1.5.14` | `1027820220` |
 | `1.5.8` | `962369648` |
+
+Since 1.5.19 the `cl` is **not** the number in the release artifact path: 1.5.24
+ships as `1.5.24-5270640559783936` but reports `cl=1035940972` in the User-Agent.
+Read it off a live authenticated request, not off the download URL.
 
 `<version>` is resolved at plugin startup from the CLI auto-updater endpoint
 (`https://antigravity-cli-auto-updater-974169037036.us-central1.run.app`),
@@ -130,10 +136,10 @@ The web changelog is not the source of truth for this: at 2026-11-08 it document
 
 | Model Name | Model ID | Type | Status |
 |------------|----------|------|--------|
-| Claude Sonnet 4.6 | `claude-sonnet-4-6` | Anthropic | Verified, retiring: on an account with the 5.5 grant it answers `200` with "Claude Sonnet 4.6 is no longer available. Please switch to Claude Sonnet 5.5." |
-| Claude Opus 4.6 Thinking | `claude-opus-4-6-thinking` | Anthropic | Verified, retiring with the same notice |
-| Gemini 3.8 Flash (Low / Medium / High) | `gemini-3.8-flash-{low,medium,high}` | Google | Verified |
-| GPT-OSS 120B Medium | `gpt-oss-120b-medium` | Other | Verified (`131,072` / `32,768` tokens) |
+| Claude Sonnet 4.6 | `claude-sonnet-4-6` | Anthropic | **Decommissioned (measured 2026-12-04).** On an account with the 5.5 grant it answers `200` whose only text is "Claude Sonnet 4.6 is no longer available. Please switch to Claude Sonnet 5.5."; on accounts without the grant it answers `404`. Kept registered for backward-compatible configs. |
+| Claude Opus 4.6 Thinking | `claude-opus-4-6-thinking` | Anthropic | **Decommissioned (measured 2026-12-04)**, same notice pointing at Opus 5.5. Kept registered for backward-compatible configs. |
+| Gemini 3.8 Flash (Low / Medium / High) | `gemini-3.8-flash-tiered` | Google | Verified. The per-tier ids `gemini-3.8-flash-{low,medium,high}` were **retired on 2026-12-04** and answer `404 NOT_FOUND`; the model is one id and the level travels in `thinkingConfig.thinkingLevel`. |
+| GPT-OSS 120B Medium | `gpt-oss-120b-medium` | Other | **`404 NOT_FOUND` on every tested account (2026-12-04).** Still registered so existing configs keep loading; do not expect it to answer. |
 | Gemini 4 (Argon) | `gemini-4-argon-{low,medium,high}` | Google | Grant is **per account**, not by plan name: `1,048,576` / `65,536` tokens, own weekly bucket (`gemini-argon-wtu-weekly`). Requires the CLI User-Agent. |
 | Gemini 4 (Hydrogen) | `gemini-4-hydrogen-{low,medium,high,xhigh}` | Google | Universal `agy` default (`1,048,576` / `262,144` tokens). Verified with `thinkingConfig` across `low`/`high`/`xhigh` (`includeThoughts: true`, `thinkingLevel`). `gemini-4-hydrogen-sonar` is an internal Policy Guardian monitor (`severe_internal_risks_agy`), absent from `agentModelSorts` and blocked from user discovery. |
 | Gemini 4 (Carbon) | `gemini-4-carbon-{low,medium,high}` | Google | Observed in `agentModelSorts` / `groupedModels` on full-entitlement accounts (`1,048,576` / `262,144` tokens); `-disabled` on regular consumer accounts. |
@@ -185,6 +191,21 @@ the plugin maps a model to its bucket without guessing from the name.
 
 `requestId` follows the CLI shape `agent/<uuid>/<epoch_ms>/<uuid>/1`. The older
 `agent-<uuid>` form is still accepted; the plugin emits the CLI form since 2.9.14.
+
+### Thinking Level Encoding (measured 2026-12-04, `agy` 1.5.24)
+
+The CLI sends the enum spelling in **upper case** and encodes `xhigh` as the
+**number** `100`, not as a string:
+
+```json
+{"includeThoughts": true, "thinkingLevel": "HIGH"}
+{"includeThoughts": true, "thinkingLevel": 100}
+```
+
+Captured on `gemini-4-hydrogen-high`, `gemini-4-hydrogen-xhigh`,
+`gemini-4-neon-high` and `claude-sonnet-5-5-high`. The backend also accepts the
+lower-case string form, but the plugin emits the client's own encoding so the
+signature matches what Antigravity actually puts on the wire.
 
 ### Contents Array (REQUIRED)
 
@@ -712,6 +733,7 @@ The following Anthropic/Vertex AI features are **NOT supported**:
 
 ## Changelog
 
+- **2026-12-04**: `gemini-3.8-flash-{low,medium,high}` retired by the backend (now `404 NOT_FOUND`) in favour of a single `gemini-3.8-flash-tiered` with the level in `thinkingConfig`. CLI signature moved to `1.5.24` / `cl=1035940972`, and the `cl` stopped matching the release artifact path. Documented the CLI's `thinkingLevel` encoding (upper-case enum, `xhigh` as `100`).
 - **2026-11-29**: Mirrored `agy` CLI selectable inventory (`agentModelSorts` / `groupedModels`), excluded internal monitor/worker/orchestrator ids (`gemini-4-hydrogen-sonar`, `gemini-flash-worker-agy`, `gemini-pro-orchestrator*`), updated measured token limits (`1M/262k` for Hydrogen/Carbon/Neon, `1M/128k` for Claude 5.5, `131k/32k` for GPT-OSS 120B), and added Gemini 4 `thinkingConfig.thinkingLevel` emission.
 - **2026-11-27**: Verified against an authenticated `agy` 1.5.18 capture. CLI signature moved to `1.5.18` / `cl=1030252320` with a version-to-build table, `requestId` documented in the CLI shape, headers section corrected (no `x-goog-*`/`Client-Metadata` on inference), Hydrogen added.
 - **2025-12-14**: Added function calling quirks, JSON Schema support matrix, tool name rules

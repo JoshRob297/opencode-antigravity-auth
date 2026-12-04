@@ -184,6 +184,14 @@ Tier-suffixed model names are still accepted:
 - `antigravity-gemini-3.8-flash-medium`
 - `antigravity-gemini-3.8-flash-high`
 
+Field names are unchanged for 3.8 Flash: the tier kept moving in a variant, but
+since 2026-12-04 the backend serves the model as one `gemini-3.8-flash-tiered` id
+and reads the level from `thinkingConfig.thinkingLevel`. `-low` / `-medium` /
+`-high` still resolve, they just map onto that single id plus the matching level
+instead of three separate backend ids. The tier is no longer part of the request
+model name, so anything comparing backend ids should expect
+`gemini-3.8-flash-tiered` for every level.
+
 However, **we recommend using simplified model names with variants** for:
 
 - **Cleaner model picker** — 7 models instead of 12+

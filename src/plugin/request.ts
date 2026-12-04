@@ -899,6 +899,69 @@ export function buildSafetySettings(safetyLevel: "medium" | "high" | "none" = "m
   ];
 }
 
+/**
+ * Maps a plugin thinking level to the value the official CLI puts on the wire.
+ *
+ * Captured from `agy` 1.5.24 (2026-12-04) with mitmproxy: the CLI sends the enum
+ * spelling in upper case (`"HIGH"`, `"MEDIUM"`) and encodes `xhigh` as the number
+ * `100`. The backend accepts the lower-case form too, but emitting the client's
+ * own encoding keeps the signature faithful to what Antigravity actually sends.
+ */
+export function toCliThinkingLevel(level: string): string | number {
+  const normalized = level.toLowerCase();
+  if (normalized === "xhigh") return 100;
+  return normalized.toUpperCase();
+}
+
+/**
+ * Writes the thinking level into a body that arrived already wrapped.
+ *
+ * `gemini-3.8-flash-tiered` is served as a single id that reads its level from
+ * `generationConfig.thinkingConfig`, and the same is true of every Gemini 3/4
+ * model. A wrapped payload (top-level `project` + `request`) used to carry the
+ * level only in the backend id suffix, so it lost the variant entirely once the
+ * tier stopped being part of the id.
+ */
+function applyThinkingLevelToWrappedBody(
+  wrappedBody: Record<string, unknown>,
+  level: string,
+  includeThoughts?: boolean,
+): void {
+  const normalizedLevel = level.toLowerCase();
+  const requestRoot = wrappedBody.request;
+  if (!requestRoot || typeof requestRoot !== "object") return;
+
+  // The wrapped shape can nest one extra `request` level, and the request
+  // objects list below covers both, so patch whichever levels exist.
+  const candidates: Array<Record<string, unknown>> = [requestRoot as Record<string, unknown>];
+  const nested = (requestRoot as Record<string, unknown>).request;
+  if (nested && typeof nested === "object") {
+    candidates.push(nested as Record<string, unknown>);
+  }
+
+  for (const request of candidates) {
+    const generationConfig = (
+      request.generationConfig && typeof request.generationConfig === "object"
+        ? request.generationConfig
+        : {}
+    ) as Record<string, unknown>;
+
+    const existing = (
+      generationConfig.thinkingConfig && typeof generationConfig.thinkingConfig === "object"
+        ? generationConfig.thinkingConfig
+        : {}
+    ) as Record<string, unknown>;
+
+    const rawInclude = existing.includeThoughts;
+    generationConfig.thinkingConfig = {
+      ...existing,
+      includeThoughts: includeThoughts ?? (typeof rawInclude === "boolean" ? rawInclude : true),
+      thinkingLevel: toCliThinkingLevel(normalizedLevel),
+    };
+    request.generationConfig = generationConfig;
+  }
+}
+
 export function prepareAntigravityRequest(
   input: RequestInfo,
   init: RequestInit | undefined,
@@ -1082,6 +1145,24 @@ export function prepareAntigravityRequest(
           }
         }
 
+        // The tier of a thinking-level model travels in the body, not only in the
+        // id: a payload that already arrived wrapped used to lose it entirely
+        // because the level was encoded exclusively in the backend id suffix.
+        if (!isClaudeModel(effectiveModel) && isThinkingLevelModel(effectiveModel)) {
+          const level = tierSuffixLevel ?? tierThinkingLevel;
+          if (level) {
+            applyThinkingLevelToWrappedBody(wrappedBody, level, earlyVariantConfig?.includeThoughts);
+          }
+        }
+
+        // `providerOptions` is an OpenCode-side carrier, not a backend field: the
+        // variant was already read above, and leaving it in a wrapped body makes
+        // the backend reject the whole request as an unknown name.
+        delete wrappedBody.providerOptions;
+        if (wrappedBody.request && typeof wrappedBody.request === "object") {
+          delete (wrappedBody.request as Record<string, unknown>).providerOptions;
+        }
+
         // Some callers may already send an Antigravity-wrapped body.
         // We still need to sanitize Claude thinking blocks (remove cache_control)
         // and attach a stable sessionId so multi-turn signature caching works.
@@ -1166,6 +1247,11 @@ export function prepareAntigravityRequest(
 
         const rawGenerationConfig = requestPayload.generationConfig as Record<string, unknown> | undefined;
         const extraBody = requestPayload.extra_body as Record<string, unknown> | undefined;
+
+        // `providerOptions` is an OpenCode-side carrier, not a backend field. The
+        // variant was already read above, and the backend rejects the whole
+        // request as `Unknown name "providerOptions"` if it reaches the wire.
+        delete requestPayload.providerOptions;
 
         // Variant/effort was already applied above (before backend-model resolution, see #37).
         log.debug(`[ThinkingResolution] rawModel=${rawModel} resolvedModel=${effectiveModel} resolvedTier=${tierThinkingLevel ?? "none"} variantLevel=${earlyVariantConfig?.thinkingLevel ?? "none"} variantBudget=${earlyVariantConfig?.thinkingBudget ?? "none"} providerOptions.google=${JSON.stringify((requestPayload.providerOptions as any)?.google ?? null)} generationConfig.thinkingConfig=${JSON.stringify((rawGenerationConfig as any)?.thinkingConfig ?? null)}`);
@@ -1278,7 +1364,9 @@ export function prepareAntigravityRequest(
                   : {}),
               };
             } else if (tierThinkingLevel) {
-              // Gemini 3/4 use a thinkingLevel string (low/medium/high, Gemini 4 also xhigh).
+              // Gemini 3/4 use a thinkingLevel string. The official CLI sends the
+              // enum spelling in upper case and encodes `xhigh` as 100, which is
+              // what a real agy 1.5.24 request carries on the wire.
               // If caller only sent thinkingBudget (e.g. OpenCode xhigh sentinel),
               // includeThoughts was unset, so default it to true like agy CLI does.
               const rawInclude = (rawGenerationConfig?.thinkingConfig as Record<string, unknown> | undefined)?.includeThoughts;
@@ -1287,7 +1375,7 @@ export function prepareAntigravityRequest(
                 (typeof rawInclude === "boolean" ? rawInclude : true);
               thinkingConfig = {
                 includeThoughts,
-                thinkingLevel: tierThinkingLevel,
+                thinkingLevel: toCliThinkingLevel(tierThinkingLevel),
               };
             } else {
               // Gemini 2.5 and others use numeric budget

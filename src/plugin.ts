@@ -44,6 +44,7 @@ import { clearAccounts, loadAccounts, saveAccounts, saveAccountsReplace, updateA
 import { AccountManager, type ModelFamily, parseRateLimitReason, calculateBackoffMs, computeSoftQuotaCacheTtlMs } from "./plugin/accounts";
 import { createAutoUpdateCheckerHook } from "./hooks/auto-update-checker";
 import { loadConfig, initRuntimeConfig, type AntigravityConfig } from "./plugin/config";
+import { retestSuspendedAccounts } from "./plugin/suspension-retest";
 import { createSessionRecoveryHook, getRecoverySuccessToast } from "./plugin/recovery";
 import { checkAccountsQuota, formatQuotaReportMarkdown } from "./plugin/quota";
 import { ensureAntigravityQuotaCommand } from "./plugin/config/updater";
@@ -562,7 +563,10 @@ export async function verifyAccountAccess(
 
   const requestBody = {
     ...(projectId ? { project: projectId } : {}),
-    model: "gemini-3.8-flash-low",
+    // Must be an id the backend still serves: `gemini-3.8-flash-low` was retired
+    // on 2026-12-04 and answers 404, which this probe would report as a failure
+    // for an account that is perfectly healthy.
+    model: "gemini-3.8-flash-tiered",
     userAgent: "antigravity",
     request: {
       contents: [{ role: "user", parts: [{ text: "ping" }] }],
@@ -723,6 +727,78 @@ function markStoredAccountSuspended(
   }
   if (account.enabled !== false) {
     account.enabled = false;
+    changed = true;
+  }
+
+  return changed;
+}
+
+/**
+ * Adapter between the plugin's managers and the suspension retest.
+ *
+ * Kept here instead of in `suspension-retest.ts` so that module stays free of
+ * plugin-wide imports and can be unit tested with plain fakes.
+ */
+async function retestSuspendedAccountForRequest(
+  accountManager: AccountManager,
+  client: Parameters<typeof refreshAccessToken>[1],
+  providerId: string,
+  notify: (message: string, variant: "info" | "warning" | "success" | "error") => Promise<void>,
+  debug: (line: string) => void,
+): Promise<boolean> {
+  return retestSuspendedAccounts({
+    getAccounts: () => accountManager.getAccountsSnapshot(),
+    refreshAccess: async (account) => {
+      const current = accountManager.getAccountsSnapshot().find((entry) => entry.index === account.index);
+      if (!current) {
+        return null;
+      }
+      try {
+        const refreshed = await refreshAccessToken(accountManager.toAuthDetails(current), client, providerId);
+        return refreshed?.access ?? null;
+      } catch (error) {
+        debug(`retest token refresh failed: ${String(error)}`);
+        return null;
+      }
+    },
+    clearSuspension: (accountIndex) => {
+      accountManager.clearAccountSuspension(accountIndex, true);
+    },
+    persistCleared: async (accountIndex) => {
+      const stored = await loadAccounts();
+      const target = stored?.accounts[accountIndex];
+      if (stored && target && clearStoredAccountSuspension(target)) {
+        await saveAccounts(stored);
+      }
+    },
+    endpoint: ANTIGRAVITY_ENDPOINT_FALLBACKS[0],
+    notify,
+    debug,
+    defaultProjectId: ANTIGRAVITY_DEFAULT_PROJECT_ID,
+  });
+}
+
+function clearStoredAccountSuspension(account: VerificationStoredAccount): boolean {
+  let changed = false;
+
+  if (account.suspended !== undefined) {
+    account.suspended = undefined;
+    changed = true;
+  }
+  if (account.suspendedAt !== undefined) {
+    account.suspendedAt = undefined;
+    changed = true;
+  }
+  if (account.suspendedReason !== undefined) {
+    account.suspendedReason = undefined;
+    changed = true;
+  }
+  if (account.suspendedFamilies !== undefined && account.suspendedFamilies.length > 0) {
+    account.suspendedFamilies = undefined;
+    changed = true;
+  }
+  if (account.enabled === false) {
+    account.enabled = true;
     changed = true;
   }
 
@@ -1793,6 +1869,19 @@ export const createAntigravityPlugin = (providerId: string) => async (
             );
             
             if (!account) {
+              // Before declaring the pool empty, give a reinstated account a chance
+              // to come back: the suspension mark is sticky and Google does lift it.
+              const reinstated = await retestSuspendedAccountForRequest(
+                accountManager,
+                client,
+                providerId,
+                showToast,
+                pushDebug,
+              );
+              if (reinstated) {
+                continue;
+              }
+
               if (accountManager.areAllAccountsOverSoftQuota(family, config.soft_quota_threshold_percent, softQuotaCacheTtlMs, model)) {
                 const threshold = config.soft_quota_threshold_percent;
                 const softQuotaWaitMs = accountManager.getMinWaitTimeForSoftQuota(family, threshold, softQuotaCacheTtlMs, model);

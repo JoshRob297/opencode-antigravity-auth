@@ -618,7 +618,9 @@ describe("request.ts", () => {
     });
 
     it("applies the thinking variant before resolving the backend model on wrapped bodies (#37)", () => {
-      // Wrapped body (what OpenCode sends) with effort=high must resolve to the -high backend model.
+      // Wrapped body (what OpenCode sends) with effort=high must resolve to the
+      // 3.8 Flash backend id and carry the tier in thinkingConfig: the backend
+      // retired the `-high` id suffix for this model on 2026-12-04.
       const wrapped = {
         project: mockProjectId,
         request: {
@@ -633,7 +635,12 @@ describe("request.ts", () => {
         mockAccessToken,
         mockProjectId
       );
-      expect(result.effectiveModel).toBe("gemini-3.8-flash-high");
+      expect(result.effectiveModel).toBe("gemini-3.8-flash-tiered");
+      const body = JSON.parse(String((result.init as RequestInit).body));
+      expect(body.request.generationConfig.thinkingConfig).toEqual({
+        includeThoughts: true,
+        thinkingLevel: "HIGH",
+      });
     });
 
     it("applies the thinking variant from generationConfig on wrapped bodies (#37)", () => {
@@ -650,7 +657,9 @@ describe("request.ts", () => {
         mockAccessToken,
         mockProjectId
       );
-      expect(result.effectiveModel).toBe("gemini-3.8-flash-high");
+      expect(result.effectiveModel).toBe("gemini-3.8-flash-tiered");
+      const body = JSON.parse(String((result.init as RequestInit).body));
+      expect(body.request.generationConfig.thinkingConfig.thinkingLevel).toBe("HIGH");
     });
 
     it("detects non-streaming from generateContent action", () => {
@@ -1489,7 +1498,7 @@ describe("tiered families from discovery (Gemini 4 Argon / Claude 5.5)", () => {
 
     expect(unwrapped("antigravity-gemini-4-hydrogen", { providerOptions: { google: { thinkingLevel: "high" } } })).toEqual({
       model: "gemini-4-hydrogen-high",
-      thinkingConfig: { includeThoughts: true, thinkingLevel: "high" },
+      thinkingConfig: { includeThoughts: true, thinkingLevel: "HIGH" },
     });
 
     expect(
@@ -1498,12 +1507,13 @@ describe("tiered families from discovery (Gemini 4 Argon / Claude 5.5)", () => {
       }),
     ).toEqual({
       model: "gemini-4-hydrogen-xhigh",
-      thinkingConfig: { includeThoughts: true, thinkingLevel: "xhigh" },
+      // The CLI encodes xhigh as 100 in the wire payload, not as a string.
+      thinkingConfig: { includeThoughts: true, thinkingLevel: 100 },
     });
 
     expect(unwrapped("antigravity-gemini-4-carbon-high")).toEqual({
       model: "gemini-4-carbon-high",
-      thinkingConfig: { includeThoughts: true, thinkingLevel: "high" },
+      thinkingConfig: { includeThoughts: true, thinkingLevel: "HIGH" },
     });
 
     // Legacy thinkingBudget does not override an explicit Gemini 4 suffix.
@@ -1513,13 +1523,13 @@ describe("tiered families from discovery (Gemini 4 Argon / Claude 5.5)", () => {
       }),
     ).toEqual({
       model: "gemini-4-carbon-high",
-      thinkingConfig: { includeThoughts: true, thinkingLevel: "high" },
+      thinkingConfig: { includeThoughts: true, thinkingLevel: "HIGH" },
     });
 
     // Default tier on unsuffixed family still matches the resolved backend id.
     expect(unwrapped("antigravity-gemini-4-hydrogen")).toEqual({
       model: "gemini-4-hydrogen-low",
-      thinkingConfig: { includeThoughts: true, thinkingLevel: "low" },
+      thinkingConfig: { includeThoughts: true, thinkingLevel: "LOW" },
     });
 
     // Claude 5.5 on the unwrapped path still keeps Gemini thinkingLevel out.
@@ -1817,5 +1827,76 @@ describe("thinking-signature caching for tiered families (4.3b)", () => {
 
     expect(sessionKey("gemini-4-argon", "hello there")).not.toBe(sessionKey("gemini-4-argon", "different prompt"));
     expect(sessionKey("gemini-4-argon", "hello there")).not.toBe(sessionKey("claude-sonnet-5-5", "hello there"));
+  });
+});
+
+describe("wrapped bodies built by the plugin stay backend-clean", () => {
+  it("drops providerOptions before serialising a wrapped payload", () => {
+    // OpenCode forwards a variant as providerOptions.google.*; the backend rejects
+    // any unknown top-level name, so a body that already arrived wrapped must not
+    // carry it to Antigravity.
+    const wrapped = {
+      project: "test-project",
+      request: {
+        contents: [{ role: "user", parts: [{ text: "hi" }] }],
+        generationConfig: {},
+      },
+      providerOptions: { google: { thinkingLevel: "high" } },
+    };
+    const result = prepareAntigravityRequest(
+      "https://generativelanguage.googleapis.com/v1beta/models/antigravity-gemini-4-hydrogen:streamGenerateContent",
+      { method: "POST", body: JSON.stringify(wrapped) },
+      "test-token",
+      "test-project",
+    );
+    const body = JSON.parse(String((result.init as RequestInit).body));
+    expect(body.providerOptions).toBeUndefined();
+    expect(body.request.providerOptions).toBeUndefined();
+    expect(body.model).toBe("gemini-4-hydrogen-high");
+    expect(body.request.generationConfig.thinkingConfig).toEqual({
+      includeThoughts: true,
+      thinkingLevel: "HIGH",
+    });
+  });
+
+  it("encodes xhigh as 100 the way agy does", () => {
+    const wrapped = {
+      project: "test-project",
+      request: { contents: [{ role: "user", parts: [{ text: "hi" }] }], generationConfig: {} },
+      providerOptions: { google: { thinkingLevel: "xhigh" } },
+    };
+    const result = prepareAntigravityRequest(
+      "https://generativelanguage.googleapis.com/v1beta/models/antigravity-gemini-4-hydrogen:streamGenerateContent",
+      { method: "POST", body: JSON.stringify(wrapped) },
+      "test-token",
+      "test-project",
+    );
+    const body = JSON.parse(String((result.init as RequestInit).body));
+    expect(body.model).toBe("gemini-4-hydrogen-xhigh");
+    expect(body.request.generationConfig.thinkingConfig.thinkingLevel).toBe(100);
+  });
+});
+
+describe("unwrapped payloads do not leak OpenCode-only fields", () => {
+  it("drops providerOptions from the body sent to the backend", () => {
+    // The backend rejects any unknown name, and providerOptions is an OpenCode
+    // carrier that the variant extraction already consumed.
+    const result = prepareAntigravityRequest(
+      "https://generativelanguage.googleapis.com/v1beta/models/antigravity-gemini-4-hydrogen:streamGenerateContent",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: "hi" }] }],
+          generationConfig: { maxOutputTokens: 10 },
+          providerOptions: { google: { thinkingLevel: "high" } },
+        }),
+      },
+      "test-token",
+      "test-project",
+    );
+    const body = JSON.parse(String((result.init as RequestInit).body));
+    expect(body.providerOptions).toBeUndefined();
+    expect(body.request.providerOptions).toBeUndefined();
+    expect(body.model).toBe("gemini-4-hydrogen-high");
   });
 });

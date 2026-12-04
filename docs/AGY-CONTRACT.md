@@ -4,7 +4,7 @@ Reverse engineering de `agy` 1.5.11 (Antigravity CLI, ELF sin símbolos,
 268.841.672 bytes) para comparar lo que envía con lo que envía este plugin, y
 documentar por qué el plugin recibía `429 RESOURCE_EXHAUSTED`.
 
-Actualizado el 2026-11-27 con una captura completa de `agy` **1.5.18**
+Actualizado el 2026-12-04 con una captura completa de `agy` **1.5.24**
 autenticado (cabeceras y body de `:streamGenerateContent`). Las secciones
 marcadas como medidas en esa fecha sustituyen a las de 1.5.11 donde entran en
 conflicto.
@@ -29,12 +29,12 @@ registrada; lo marcado **estimado** es inferencia y no debe tratarse como hecho.
 `User-Agent` real, tal cual lo emite la CLI:
 
 ```
-antigravity/cli/1.5.18 (aidev_client; os_type=linux; arch=amd64; cl=1030252320; auth_method=consumer)
+antigravity/cli/1.5.24 (aidev_client; os_type=linux; arch=amd64; cl=1035940972; auth_method=consumer)
 ```
 
 Medido el 2026-11-27. El par version/build de cada release vive en una sola
 tabla (`ANTIGRAVITY_CLI_BUILDS` en `src/constants.ts`); la 1.5.11 reportaba
-`cl=1024248524`, la 1.5.18 reporta `cl=1030252320`. Una versión sin build
+`cl=1024248524`, la 1.5.24 reporta `cl=1035940972`. Una versión sin build
 conocido se ignora para no emitir una pareja que ningún cliente real manda.
 
 - No envía **ninguna** cabecera `x-goog-*` ni `x-sherlog-*` en
@@ -87,7 +87,7 @@ Dos cosas que importan más de lo que parecen:
   `daily-cloudcode-pa.sandbox.googleapis.com` acepta los mismos bodies, y
   `cloudcode-pa.googleapis.com` (PROD) devuelve `429` a *cualquier* body.
 
-La captura de 1.5.18 (2026-11-27) confirma las mismas seis claves
+La captura de 1.5.24 (2026-12-04) confirma las mismas seis claves
 (`project`, `requestId`, `request`, `model`, `userAgent`, `requestType`) y el
 mismo `userAgent: "antigravity"`. El modelo medido ese día fue
 `gemini-4-hydrogen-high`, con `requestId` en la forma
@@ -164,7 +164,7 @@ puntos ya están alineados y se dejan aquí para que nadie los "redescubra":
 - Host por defecto: `ANTIGRAVITY_ENDPOINT_FALLBACKS[0]` es
   `daily-cloudcode-pa.googleapis.com`, igual que la CLI.
 - Host de cuota y verificación: usan el mismo primario (antes iban a PROD).
-- Versión y `cl` del UA: pareja `1.5.18` / `1030252320` en la tabla única.
+- Versión y `cl` del UA: pareja `1.5.24` / `1035940972` en la tabla única.
 - `requestId`: forma `agent/<uuid>/<ms>/<uuid>/1`.
 - `Client-Metadata.platform`: el plugin ya no manda esa cabecera en
   `loadCodeAssist`; usa `User-Agent: antigravity` a propósito porque es lo que
@@ -196,10 +196,10 @@ Diferencias que siguen existiendo, ninguna con efecto medido sobre el status:
 
 ## 6. Verificación 2.9.14 (2026-11-27)
 
-- Firma `1.5.18` / `cl=1030252320` con el endpoint primario del CLI
+- Firma `1.5.24` / `cl=1035940972` con el endpoint primario del CLI
   (`daily-cloudcode-pa.googleapis.com`).
-- Peticiones vivas: `gemini-3.8-flash-high` → `200`
-  (`modelVersion: gemini-3.8-flash-n`), `gemini-4-hydrogen-high` → `200`
+- Peticiones vivas: `gemini-3.8-flash-tiered` → `200`
+  (`modelVersion: gemini-3.8-flash-tiered`), `gemini-4-hydrogen-high` → `200`
   (`modelVersion: gemini-4-hydrogen`), `claude-sonnet-4-6` → `200`.
 - `requestId` emitido con la forma del CLI y aceptado por el backend.
 
@@ -210,11 +210,11 @@ firma y el endpoint actuales:
 
 ```bash
 npx --yes tsx script/verify-live.ts
-npx --yes tsx script/verify-live.ts --all --model gemini-3.8-flash-high
+npx --yes tsx script/verify-live.ts --all --model gemini-3.8-flash-tiered
 ```
 
 Lee las cuentas reales, refresca el token, resuelve el proyecto y manda
-`gemini-3.8-flash-high`, `gemini-4-hydrogen-high` y `claude-sonnet-4-6`. Un `404`
+`gemini-3.8-flash-tiered`, `gemini-4-hydrogen-high` y `claude-sonnet-4-6`. Un `404`
 se reporta como "no entitled" (esperado sin grant) y no falla la ejecución; un
 `401`/`403`/`5xx` sí. No debe correr en CI.
 

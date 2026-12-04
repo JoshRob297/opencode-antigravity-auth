@@ -308,20 +308,27 @@ describe("Issue #103: resolveModelForHeaderStyle", () => {
 });
 
 describe("resolveAntigravityGemini38FlashBackendModel", () => {
-  it("resolves gemini-3.8-flash with default low tier", () => {
-    expect(resolveAntigravityGemini38FlashBackendModel("gemini-3.8-flash")).toBe("gemini-3.8-flash-low");
+  // Measured 2026-12-04 on a live account: the backend retired the per-tier ids
+  // (`gemini-3.8-flash-low|medium|high` answer 404 NOT_FOUND) in favour of a
+  // single `gemini-3.8-flash-tiered`, where the level travels in thinkingConfig.
+  it("resolves gemini-3.8-flash to the single tiered backend id", () => {
+    expect(resolveAntigravityGemini38FlashBackendModel("gemini-3.8-flash")).toBe("gemini-3.8-flash-tiered");
   });
 
-  it("resolves gemini-3.8-flash-medium", () => {
-    expect(resolveAntigravityGemini38FlashBackendModel("gemini-3.8-flash-medium")).toBe("gemini-3.8-flash-medium");
+  it("ignores a stale -medium suffix on the way in", () => {
+    expect(resolveAntigravityGemini38FlashBackendModel("gemini-3.8-flash-medium")).toBe("gemini-3.8-flash-tiered");
   });
 
   it("resolves gemini-3.8-flash-high with antigravity- prefix", () => {
-    expect(resolveAntigravityGemini38FlashBackendModel("antigravity-gemini-3.8-flash-high")).toBe("gemini-3.8-flash-high");
+    expect(resolveAntigravityGemini38FlashBackendModel("antigravity-gemini-3.8-flash-high")).toBe("gemini-3.8-flash-tiered");
   });
 
-  it("overrides tier with thinkingLevel parameter", () => {
-    expect(resolveAntigravityGemini38FlashBackendModel("gemini-3.8-flash", "high")).toBe("gemini-3.8-flash-high");
+  it("does not append the tier to the id when thinkingLevel is given", () => {
+    expect(resolveAntigravityGemini38FlashBackendModel("gemini-3.8-flash", "high")).toBe("gemini-3.8-flash-tiered");
+  });
+
+  it("accepts an already-tiered id", () => {
+    expect(resolveAntigravityGemini38FlashBackendModel("gemini-3.8-flash-tiered")).toBe("gemini-3.8-flash-tiered");
   });
 
   it("returns undefined for non-matching model", () => {
