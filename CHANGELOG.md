@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.9.20
+
+### Fixed
+
+- **El reporte de instalación listaba modelos retirados.** El mensaje que se imprime
+  tras configurar Antigravity con OAuth decía que había disponibles
+  `antigravity-claude-sonnet-4-6`, `antigravity-claude-opus-4-6-thinking` y
+  `antigravity-gpt-oss-120b-medium`, los tres retirados en 2.9.19. Ahora apunta a
+  Hydrogen (default), 3.8 Flash, Neon/Carbon y Claude Sonnet/Opus 5.5.
+
 ## 2.9.19
 
 ### Removed
