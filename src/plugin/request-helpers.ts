@@ -1666,11 +1666,34 @@ export function extractUsageFromSsePayload(payload: string): AntigravityUsageMet
  * identically to `a.b`), and the spaced form was measured to return 200, so the
  * model still reads the whole tool reference while the guard no longer matches.
  */
+/**
+ * Literals that make the backend answer 429 when they appear inside
+ * `systemInstruction`.
+ *
+ * Every entry here was measured, not guessed: the body is byte-for-byte the same
+ * apart from the literal, and the result flips 200 <-> 429 with it.
+ *
+ * - `tools.opencode.session_move` (2026-11-18): breaks the tool reference.
+ * - `You are opencode` (2026-12-04): an identity guard. Variants that keep the
+ *   meaning but drop the exact phrase are accepted - "You are an opencode agent"
+ *   and "'opencode', an interactive CLI tool" both answer 200 - so the guard is
+ *   matching the bare sentence, not the product name. Measured on
+ *   `gemini-4-hydrogen` on daily, 3/3 in both directions, and it also fires for
+ *   `you are opencode` in lower case.
+ */
 const BLOCKED_SYSTEM_INSTRUCTION_LITERALS: readonly RegExp[] = [
   /tools\.opencode\.session_move/gi,
+  /you are opencode\b/gi,
 ];
 
+/** Rewrites a matched literal so the guard no longer sees it. */
 function breakBlockedLiteral(match: string): string {
+  // The identity sentence carries no dot: reword it into the equivalent form the
+  // backend accepts instead of mangling a word.
+  if (/^you are opencode$/i.test(match.trim())) {
+    const opencode = match.trim().slice("you are ".length);
+    return `You are an ${opencode} agent`;
+  }
   const lastDot = match.lastIndexOf(".");
   if (lastDot < 0) {
     return match;

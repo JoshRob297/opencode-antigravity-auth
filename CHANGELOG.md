@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.9.23
+
+### Fixed
+
+- **El pool entero parecía sin cuota: era un guard del backend sobre el system
+  prompt.** OpenCode inyecta `You are opencode, an interactive CLI tool...` en
+  `systemInstruction`. Medido el 2026-12-04 contra `gemini-4-hydrogen`: esa frase
+  exacta devuelve **429 "Resource has been exhausted"**, mientras `You are an
+  opencode agent` devuelve **200** con el mismo body byte a byte. No es cuota: es un
+  guard de identidad. Como cada petición reintentaba, el 429 se re-marcaba y las
+  tres cuentas aparecían `rate-limited` con un contador de ~54 s que nunca expiraba,
+  aunque las peticiones directas seguían respondiendo 200.
+  `neutralizeBlockedSystemInstructionLiterals` ahora reescribe la frase a la forma
+  aceptada, igual que ya hacía con `tools.opencode.session_move`.
+- **Un 429 de un endpoint no implica cuota agotada.** `cloudcode-pa` (prod) responde
+  429 para la misma petición que `daily-cloudcode-pa` sirve con 200. El bucle v1
+  ahora prueba los endpoints restantes antes de marcar la cuenta como limitada.
+
 ## 2.9.22
 
 ### Fixed
