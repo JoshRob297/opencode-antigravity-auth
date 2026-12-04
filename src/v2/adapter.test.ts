@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { setupV2, type V2Context } from "./adapter";
+import { isModelNotInPlan, setupV2, type V2Context } from "./adapter";
 
 describe("OpenCode v2 Adapter", () => {
   it(
@@ -329,5 +329,26 @@ describe("transport failure circuit breaker", () => {
     if (typeof cleanup === "function") {
       cleanup();
     }
+  });
+});
+
+describe("isModelNotInPlan", () => {
+  it("recognises the backend's plan-exclusion 403", () => {
+    // Measured 2026-12-04: asking for Gemini 4 Neon on a plan without it.
+    expect(
+      isModelNotInPlan(
+        "MODEL_NOT_IN_PLAN: Gemini 4 Neon available in Pro and above plans or extra on demand usage (this model is not in your plan; pick another model or upgrade the plan)",
+      ),
+    ).toBe(true);
+    expect(isModelNotInPlan("this model is not in your plan")).toBe(true);
+  });
+
+  it("does not confuse a quota error with a plan exclusion", () => {
+    // These must stay on the transient path so the account gets a real cooldown.
+    expect(isModelNotInPlan("Resource exhausted")).toBe(false);
+    expect(isModelNotInPlan("quota exceeded for quota metric")).toBe(false);
+    expect(isModelNotInPlan("rate limit exceeded")).toBe(false);
+    expect(isModelNotInPlan(undefined)).toBe(false);
+    expect(isModelNotInPlan("")).toBe(false);
   });
 });

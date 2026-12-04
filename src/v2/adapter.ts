@@ -100,6 +100,20 @@ function resolveFamilyFromRequest(url: string, bodyText: string): { family: Mode
   return { family: "gemini", modelName };
 }
 
+
+/**
+ * True when a 403 body says the model is outside the account's plan.
+ *
+ * Google answers `MODEL_NOT_IN_PLAN` for models a plan does not include, and the
+ * text ends with "pick another model or upgrade the plan". Waiting cannot fix it,
+ * so the routing treats it as a permanent miss for that model instead of a
+ * cooldown - which every retry used to renew.
+ */
+export function isModelNotInPlan(message: string | undefined): boolean {
+  if (!message) return false;
+  return /MODEL_NOT_IN_PLAN|not in your plan/i.test(message);
+}
+
 // Shared AccountManager so in-memory quota cache survives between requests.
 let sharedAccountManagerPromise: Promise<AccountManager> | null = null;
 let quotaRefreshInFlight: Promise<void> | null = null;
@@ -958,6 +972,9 @@ export async function setupV2(context: V2Context): Promise<CleanupFunction | voi
       // attempt per request. Read the body once, here, where the response is
       // still a clone away from the stream.
       let suspension: { reason: string; family?: "claude" | "gemini" } | null = null;
+      // A 403 that says "not in your plan" is also permanent, but for this model
+      // only: the account is healthy and keeps serving the models it does have.
+      let planExcluded = false;
       if (event.response?.status === 403) {
         let errorText = "";
         try {
@@ -968,6 +985,8 @@ export async function setupV2(context: V2Context): Promise<CleanupFunction | voi
         const reason = extractToSSuspensionReason(errorText);
         if (reason) {
           suspension = { reason, family: extractSuspendedFamily(errorText) };
+        } else {
+          planExcluded = isModelNotInPlan(errorText);
         }
       }
 
@@ -1023,8 +1042,15 @@ export async function setupV2(context: V2Context): Promise<CleanupFunction | voi
         entry.family !== undefined && entry.accountIndex !== undefined
           ? { family: entry.family, accountIndex: entry.accountIndex, modelName: entry.modelName }
           : undefined;
+      // A "not in your plan" 403 is not a transient rate limit: waiting does not
+      // grant the model, and treating it as a 60s cooldown made every retry renew
+      // the wait (measured 2026-12-04: the same account was reported as
+      // rate-limited with a fresh 54s on each attempt).
       const isRateLimitedOrQuota =
-        event.response && (event.response.status === 429 || event.response.status === 403) && !suspension;
+        event.response &&
+        (event.response.status === 429 || event.response.status === 403) &&
+        !suspension &&
+        !planExcluded;
       // A 404 on a model the pool *does* serve elsewhere is an entitlement miss,
       // not a quota event: rotate the account without putting it on cooldown.
       const isEntitlementMiss =
@@ -1274,7 +1300,13 @@ export async function setupV2(context: V2Context): Promise<CleanupFunction | voi
         // Advance the shared manager's cursor for this family so the next
         // request for the same model family lands on the healthy account.
         mgr = await getSharedAccountManager();
-        if (status === 429 || status === 403) {
+        const planExcluded = isModelNotInPlan(message);
+        if (planExcluded) {
+          // The account is healthy; only this model is outside its plan. There is
+          // nothing to wait for, so advance the cursor without a cooldown that
+          // every retry would renew.
+          log.info(`[v2 routing] ${meta?.modelName ?? "model"} is not in this account's plan; rotating without cooldown`);
+        } else if (status === 429 || status === 403) {
           // Put the failed account on a temporary cooldown for this model only
           mgr.markRateLimitedByIndex(prevIndex, 60_000, family, "antigravity", meta?.modelName);
         }
