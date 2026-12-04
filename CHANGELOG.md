@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.9.21
+
+### Fixed
+
+- **El error de "pool bloqueado" culpaba a la cuota cuando faltaba entitlement.** Al
+  pedir un modelo con grant (p. ej. `antigravity-gemini-4-neon`) con una sola cuenta
+  con acceso, el mensaje decía "todas tus cuentas tienen la cuota agotada" y marcaba
+  las cuentas sin el modelo como `temporarily unavailable`. Esperar un reseteo no
+  arregla nada en una cuenta que nunca tuvo el modelo. `getAllBlockedReasons` ahora
+  distingue tres estados: `available`, `no entitlement for this model` y
+  `quota/rate-limited`; el resumen solo lista lo que realmente bloquea.
+- **Una cuenta disponible se reportaba como `temporarily unavailable`.** El fallback
+  de `getAllBlockedReasons` se alcanzaba también cuando ninguna condición de bloqueo
+  aplicaba, así que la cuenta que el selector acababa de elegir aparecía como caída
+  en el mismo mensaje que decía que todo estaba bloqueado.
+
 ## 2.9.20
 
 ### Fixed

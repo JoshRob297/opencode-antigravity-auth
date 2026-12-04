@@ -791,20 +791,35 @@ export async function setupV2(context: V2Context): Promise<CleanupFunction | voi
           }
 
           const blockedReasons = accountManager.getAllBlockedReasons(family, modelName, "antigravity");
-          const reasonsFormatted = blockedReasons.map((r) => `• ${r.email}: ${r.reason}`).join("\n");
+          // Only the accounts that actually cannot serve belong in a "blocked"
+          // summary; listing an available one contradicts the message itself.
+          const blockingReasons = blockedReasons.filter((r) => r.waitMs !== 0 || r.reason !== "available");
+          const reasonsFormatted = (blockingReasons.length > 0 ? blockingReasons : blockedReasons)
+            .map((r) => `• ${r.email}: ${r.reason}`)
+            .join("\n");
           const minWaitMs = accountManager.getMinWaitTimeForFamily(family, modelName, "antigravity");
           const waitTimeFormatted = minWaitMs > 0 ? `${Math.ceil(minWaitMs / 60000)}m` : "desconocido";
 
+          // Only some accounts carry the grant, and the ones that do are blocked.
+          // Blaming "all accounts are out of quota" makes the user wait for a
+          // reset that changes nothing on the accounts that could never serve it.
+          const talkedOnly = availability.entitled > 0 && availability.entitled < accountManager.getAccountCount();
+          const headline = talkedOnly
+            ? `[Antigravity] Ninguna cuenta con acceso a ${modelName} puede atender ahora (${availability.entitled} de ${accountManager.getAccountCount()} lo tienen).`
+            : `[Antigravity] Todas tus cuentas (${accountManager.getAccountCount()}) estan bloqueadas para ${family}.`;
+
           const userMessage =
-            `[Antigravity] Todas tus cuentas (${accountManager.getAccountCount()}) tienen la cuota agotada o bloqueada para ${family}.\n\n` +
+            headline + "\n\n" +
             (modelName && (availability.entitled > 0 || availability.unknown > 0)
               ? `Cuentas con acceso a ${modelName}: ${availability.entitled}${availability.unknown > 0 ? ` (+${availability.unknown} sin medir)` : ""}.\n\n`
               : "") +
             `Detalle por cuenta:\n${reasonsFormatted}\n\n` +
             `Sugerencias:\n` +
-            `1. Cambia temporalmente a otro modelo disponible (ej: google/antigravity-gemini-3.8-flash).\n` +
+            (talkedOnly
+              ? `1. Espera ~${waitTimeFormatted} a que la cuenta con acceso libere cuota, o\n`
+              : `1. Cambia temporalmente a otro modelo disponible (ej: google/antigravity-gemini-3.8-flash).\n`) +
             `2. Ejecuta /antigravity-quota o consulta antigravity_quota para revisar los reseteos.\n` +
-            `3. Agrega otra cuenta ejecutando 'opencode auth login' o espera el reseteo (~${waitTimeFormatted}).`;
+            `3. Agrega otra cuenta con acceso a ${modelName || family} ejecutando 'opencode auth login'.`;
 
           log.warn(`[v2 routing] All accounts blocked for ${family}. Early terminating with structured error response.`);
 

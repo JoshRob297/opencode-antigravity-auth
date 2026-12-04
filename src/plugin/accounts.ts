@@ -1299,6 +1299,18 @@ export class AccountManager {
         };
       }
 
+      // An account that provably lacks the model is not "unavailable" and has no
+      // wait time: waiting will never make it serve the request. Report it as the
+      // entitlement miss it is, otherwise the summary blames quota for a model
+      // this account was never entitled to.
+      if (accountLacksModel(a, model, DEFAULT_QUOTA_CACHE_TTL_MS)) {
+        return {
+          email: label,
+          reason: `no entitlement for this model (catalog does not list it)`,
+          waitMs: null,
+        };
+      }
+
       // Check rate limit reset time
       const quotaKey = getQuotaKey(family, headerStyle, model);
       let resetTime = a.rateLimitResetTimes[quotaKey];
@@ -1354,7 +1366,12 @@ export class AccountManager {
         }
       }
 
-      return { email: label, reason: "temporarily unavailable", waitMs: null };
+      // Reaching this point means none of the block conditions apply, so the
+      // account is selectable. Saying "temporarily unavailable" here made the
+      // blocked-pool summary claim a healthy account was down (measured
+      // 2026-12-04: the only account with the Neon grant was reported as
+      // unavailable while it was the one the selector had just picked).
+      return { email: label, reason: "available", waitMs: 0 };
     });
   }
 
