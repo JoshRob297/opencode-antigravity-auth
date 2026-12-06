@@ -53,6 +53,14 @@ function pseudoCallId(name: string, index: number): string {
 }
 
 /**
+ * OpenCode's Interactions parser keeps `steps` keyed by index and rejects a
+ * `step.stop` whose index was never opened ("Interactions step.stop without
+ * step.start") or a `step.start` that reuses an index still open. Cloud Code
+ * interleaves thoughts with text and function calls in a single chunk, so the
+ * translator must close the current step before it opens the next one.
+ */
+
+/**
  * Reads Cloud Code SSE text and returns the equivalent Interactions SSE text.
  *
  * Kept synchronous and dependency-free so it can be unit tested with literal
@@ -77,6 +85,27 @@ export function cloudCodeSseToInteractionsSse(
   out.push(
     sseLine({ event_type: "interaction.status_update", interaction_id: options.interactionId, status: "in_progress" }),
   );
+
+  const startStep = (index: number, step: Record<string, unknown>): void => {
+    out.push(sseLine({ event_type: "step.start", index, step }));
+  };
+  const stopStep = (index: number): void => {
+    out.push(sseLine({ event_type: "step.stop", index }));
+  };
+  // Exactly one streaming step (thought or model_output) can be open at a
+  // time; each index may be stopped once.
+  const closeThought = (): void => {
+    if (!thoughtStepOpened) return;
+    stopStep(stepIndex);
+    stepIndex += 1;
+    thoughtStepOpened = false;
+  };
+  const closeText = (): void => {
+    if (!textStepOpened) return;
+    stopStep(stepIndex);
+    stepIndex += 1;
+    textStepOpened = false;
+  };
 
   for (const rawLine of bodyText.split("\n")) {
     const line = rawLine.trim();
@@ -128,11 +157,8 @@ export function cloudCodeSseToInteractionsSse(
         hadFunctionCall = true;
         const name = part.functionCall.name ?? "unknown";
         const id = pseudoCallId(name, callIndex++);
-        if (textStepOpened) {
-          out.push(sseLine({ event_type: "step.stop", index: stepIndex }));
-          stepIndex += 1;
-          textStepOpened = false;
-        }
+        closeText();
+        closeThought();
         // The Interactions schema carries `arguments` as an object, not as a JSON
         // string (OpenCode reads `Object.keys(step.arguments)`), and it rejects the
         // whole frame otherwise with "Invalid ... stream event".
@@ -140,17 +166,11 @@ export function cloudCodeSseToInteractionsSse(
           part.functionCall.args && typeof part.functionCall.args === "object"
             ? (part.functionCall.args as Record<string, unknown>)
             : {};
-        out.push(
-          sseLine({
-            event_type: "step.start",
-            index: stepIndex,
-            // Arguments live in the step only. Emitting an `arguments_delta` as
-            // well made OpenCode concatenate the payload twice
-            // (`{"path":...}{"path":...}`), and the tool call failed to parse.
-            step: { type: "function_call", id, name, arguments: args },
-          }),
-        );
-        out.push(sseLine({ event_type: "step.stop", index: stepIndex }));
+        // Arguments live in the step only. Emitting an `arguments_delta` as
+        // well made OpenCode concatenate the payload twice
+        // (`{"path":...}{"path":...}`), and the tool call failed to parse.
+        startStep(stepIndex, { type: "function_call", id, name, arguments: args });
+        stopStep(stepIndex);
         stepIndex += 1;
         continue;
       }
@@ -159,13 +179,8 @@ export function cloudCodeSseToInteractionsSse(
 
       if (part.thought) {
         if (!thoughtStepOpened) {
-          out.push(
-            sseLine({
-              event_type: "step.start",
-              index: stepIndex,
-              step: { type: "thought", summary: [] },
-            }),
-          );
+          closeText();
+          startStep(stepIndex, { type: "thought", summary: [] });
           thoughtStepOpened = true;
         }
         if (part.text.length > 0) {
@@ -185,22 +200,15 @@ export function cloudCodeSseToInteractionsSse(
               delta: { type: "thought_signature", signature: part.thoughtSignature },
             }),
           );
-          out.push(sseLine({ event_type: "step.stop", index: stepIndex }));
-          stepIndex += 1;
-          thoughtStepOpened = false;
+          closeThought();
         }
         continue;
       }
 
       if (part.text.length === 0) continue;
       if (!textStepOpened) {
-        out.push(
-          sseLine({
-            event_type: "step.start",
-            index: stepIndex,
-            step: { type: "model_output", content: [] },
-          }),
-        );
+        closeThought();
+        startStep(stepIndex, { type: "model_output", content: [] });
         textStepOpened = true;
       }
       out.push(
@@ -213,26 +221,13 @@ export function cloudCodeSseToInteractionsSse(
     }
 
     if (response.candidates?.[0]?.finishReason) {
-      if (thoughtStepOpened) {
-        out.push(sseLine({ event_type: "step.stop", index: stepIndex }));
-        stepIndex += 1;
-        thoughtStepOpened = false;
-      }
-      if (textStepOpened) {
-        out.push(sseLine({ event_type: "step.stop", index: stepIndex }));
-        stepIndex += 1;
-        textStepOpened = false;
-      }
+      closeThought();
+      closeText();
     }
   }
 
-  if (thoughtStepOpened) {
-    out.push(sseLine({ event_type: "step.stop", index: stepIndex }));
-    stepIndex += 1;
-  }
-  if (textStepOpened) {
-    out.push(sseLine({ event_type: "step.stop", index: stepIndex }));
-  }
+  closeThought();
+  closeText();
 
   // `requires_action` is what tells the client "stop here and run the tools".
   // Reporting `completed` after a function call made OpenCode treat the tool call
