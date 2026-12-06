@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { cloudCodeSseToInteractionsSse, isInteractionsRequest } from "./interactions-stream";
+import {
+  cloudCodeSseToInteractionsSse,
+  cloudCodeStreamToInteractionsStream,
+  isInteractionsRequest,
+} from "./interactions-stream";
 
 /**
  * OpenCode 2.4.4 parses `google-interactions` frames. Every assertion here is
@@ -286,5 +290,82 @@ describe("translateInteractionsBody (tool traffic)", () => {
     });
     const roles = (translated as any).contents.map((c: any) => c.role);
     expect(roles).toEqual(["user", "model", "user"]);
+  });
+
+  it("maps image/audio/video/document parts to inlineData or fileData", async () => {
+    const { translateInteractionsBody } = await import("../plugin/request");
+    const translated = translateInteractionsBody({
+      input: [
+        {
+          type: "user_input",
+          content: [
+            { type: "text", text: "mira esto" },
+            { type: "image", mime_type: "image/png", data: "AAAA" },
+            { type: "document", mime_type: "application/pdf", uri: "https://example.com/a.pdf" },
+          ],
+        },
+      ],
+    });
+    const parts = (translated as any).contents[0].parts;
+    expect(parts).toEqual([
+      { text: "mira esto" },
+      { inlineData: { mimeType: "image/png", data: "AAAA" } },
+      { fileData: { mimeType: "application/pdf", fileUri: "https://example.com/a.pdf" } },
+    ]);
+  });
+
+  it("preserves top-level thought and function_call signature", async () => {
+    const { translateInteractionsBody } = await import("../plugin/request");
+    const translated = translateInteractionsBody({
+      input: [
+        { type: "thought", signature: "sig_1", summary: [{ type: "text", text: "razono" }] },
+        { type: "function_call", id: "c1", name: "read", arguments: { path: "f.txt" }, signature: "sig_2" },
+      ],
+    });
+    const contents = (translated as any).contents;
+    expect(contents[0]).toEqual({
+      role: "model",
+      parts: [{ thought: true, text: "razono", thoughtSignature: "sig_1" }],
+    });
+    expect(contents[1]).toEqual({
+      role: "model",
+      parts: [{ functionCall: { name: "read", args: { path: "f.txt" } }, thoughtSignature: "sig_2" }],
+    });
+  });
+
+  it("flattens array function_result payloads instead of spreading numeric keys", async () => {
+    const { translateInteractionsBody } = await import("../plugin/request");
+    const translated = translateInteractionsBody({
+      input: [
+        {
+          type: "function_result",
+          call_id: "c1",
+          name: "read",
+          result: [{ type: "text", text: "linea 1" }, { type: "text", text: "linea 2" }],
+        },
+      ],
+    });
+    const resp = (translated as any).contents[0].parts[0].functionResponse.response;
+    expect(resp).toEqual({ result: "linea 1\nlinea 2" });
+  });
+});
+
+describe("cloudCodeStreamToInteractionsStream", () => {
+  it("streams chunks incrementally across split byte boundaries", async () => {
+    const encoder = new TextEncoder();
+    const mid = Math.floor(textBody.length / 2);
+    const source = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(textBody.slice(0, mid)));
+        controller.enqueue(encoder.encode(textBody.slice(mid)));
+        controller.close();
+      },
+    });
+    const translated = cloudCodeStreamToInteractionsStream(source, { interactionId: "s1" });
+    const full = await new Response(translated).text();
+    const out = frames(full);
+    expect(out[0]?.event_type).toBe("interaction.created");
+    expect(out.some((f) => f.event_type === "step.delta" && f.delta?.text === "Listo. ")).toBe(true);
+    expect(out.at(-1)?.event_type).toBe("interaction.completed");
   });
 });

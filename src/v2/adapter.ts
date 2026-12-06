@@ -27,7 +27,7 @@ import {
   transformAntigravityResponse,
   isGenerativeLanguageRequest,
 } from "../plugin/request";
-import { cloudCodeSseToInteractionsSse, isInteractionsRequest } from "./interactions-stream";
+import { cloudCodeStreamToInteractionsStream, isInteractionsRequest } from "./interactions-stream";
 import { GEMINI_XHIGH_THINKING_BUDGET, OPENCODE_MODEL_DEFINITIONS, type OpencodeModelDefinitions } from "../plugin/config/models";
 import { collectDiscoveredModelsFromPool } from "../plugin/config/model-discovery";
 import { buildAccountModelCatalog } from "../plugin/model-entitlements";
@@ -1191,11 +1191,10 @@ export async function setupV2(context: V2Context): Promise<CleanupFunction | voi
         // client rejects every chunk with "Invalid ... stream event".
         if (entry?.interactions && transformed?.ok && transformed.body) {
           try {
-            const text = await transformed.text();
-            const translated = cloudCodeSseToInteractionsSse(text, {
+            const translatedStream = cloudCodeStreamToInteractionsStream(transformed.body, {
               interactionId: `antigravity_${Date.now()}`,
             });
-                transformed = new Response(translated, {
+            transformed = new Response(translatedStream, {
               status: transformed.status,
               statusText: transformed.statusText,
               headers: (() => {

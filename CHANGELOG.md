@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.9.26
+
+### Fixed
+
+- **Adjuntos multimodales, pensamiento y streaming incremental en Interactions.**
+  - `translateInteractionsBody` ahora traduce `image`, `audio`, `video` y
+    `document` a `inlineData` / `fileData` (antes solo reconocia `inline_data`
+    y `media`, descartando imagenes y PDFs en OpenCode 2.4.4).
+  - Se preservan los turnos `thought` (con `thoughtSignature`) y la `signature`
+    en `function_call`, y los `function_result` con `result` en arreglo se
+    normalizan en texto en lugar de esparcir llaves numericas (`"0"`, `"1"`).
+  - `cloudCodeStreamToInteractionsStream` traduce linea a linea con
+    `TransformStream` en el adaptador v2, recuperando streaming real en la TUI
+    en lugar de esperar la respuesta completa en memoria.
+
 ## 2.9.25
 
 ### Fixed
