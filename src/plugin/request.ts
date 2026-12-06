@@ -991,38 +991,71 @@ export function translateInteractionsBody(parsed: Record<string, unknown>): Reco
         ? "model"
         : "user";
 
-    // Tool traffic arrives as top-level entries (`{ type: "function_call", id,
-    // name, arguments }` and `{ type: "function_result", call_id, name, result }`),
-    // not inside `content`. Ignoring that shape dropped the tool result from the
-    // conversation, so the model never learned the call had run and OpenCode
-    // re-issued it forever.
+    // Tool traffic and thoughts arrive as top-level entries, not inside `content`.
+    if (type === "thought") {
+      const thoughtParts: Array<Record<string, unknown>> = [];
+      const summary = entry.summary;
+      const summaryText = Array.isArray(summary)
+        ? summary
+            .map((s) => (s && typeof s === "object" && typeof (s as Record<string, unknown>).text === "string"
+              ? ((s as Record<string, unknown>).text as string)
+              : ""))
+            .filter(Boolean)
+            .join("")
+        : "";
+      const thoughtPart: Record<string, unknown> = { thought: true, text: summaryText };
+      if (typeof entry.signature === "string" && entry.signature.length > 0) {
+        thoughtPart.thoughtSignature = entry.signature;
+      }
+      if (summaryText.length > 0 || thoughtPart.thoughtSignature) {
+        thoughtParts.push(thoughtPart);
+        contents.push({ role: "model", parts: thoughtParts });
+      }
+      continue;
+    }
     if (type === "function_call") {
+      const callPart: Record<string, unknown> = {
+        functionCall: {
+          name: entry.name,
+          args: entry.arguments ?? entry.args ?? {},
+        },
+      };
+      if (typeof entry.signature === "string" && entry.signature.length > 0) {
+        callPart.thoughtSignature = entry.signature;
+      }
       contents.push({
         role: "model",
-        parts: [
-          {
-            functionCall: {
-              name: entry.name,
-              args: entry.arguments ?? entry.args ?? {},
-            },
-          },
-        ],
+        parts: [callPart],
       });
       continue;
     }
     if (type === "function_result") {
+      const rawResult = entry.result;
+      let responseObj: Record<string, unknown>;
+      if (Array.isArray(rawResult)) {
+        const text = rawResult
+          .map((item) =>
+            item && typeof item === "object" && typeof (item as Record<string, unknown>).text === "string"
+              ? ((item as Record<string, unknown>).text as string)
+              : JSON.stringify(item),
+          )
+          .join("\n");
+        responseObj = { result: text };
+      } else if (rawResult && typeof rawResult === "object") {
+        responseObj = { ...(rawResult as Record<string, unknown>) };
+      } else {
+        responseObj = { result: rawResult ?? "" };
+      }
+      if (entry.is_error === true) {
+        responseObj.error = true;
+      }
       contents.push({
         role: "user",
         parts: [
           {
             functionResponse: {
               name: entry.name,
-              response: {
-                ...(entry.result && typeof entry.result === "object"
-                  ? (entry.result as Record<string, unknown>)
-                  : { result: entry.result ?? "" }),
-                ...(entry.is_error === true ? { error: true } : {}),
-              },
+              response: responseObj,
             },
           },
         ],
@@ -1053,11 +1086,21 @@ export function translateInteractionsBody(parsed: Record<string, unknown>): Reco
               response: p.response ?? p.result ?? {},
             },
           });
-        } else if (pType === "inline_data" || pType === "media") {
+        } else if (
+          pType === "inline_data" ||
+          pType === "media" ||
+          pType === "image" ||
+          pType === "audio" ||
+          pType === "video" ||
+          pType === "document"
+        ) {
           const mime = p.mime_type ?? p.mimeType;
           const data = p.data;
+          const uri = p.uri;
           if (typeof mime === "string" && typeof data === "string") {
             parts.push({ inlineData: { mimeType: mime, data } });
+          } else if (typeof mime === "string" && typeof uri === "string") {
+            parts.push({ fileData: { mimeType: mime, fileUri: uri } });
           }
         }
       }
