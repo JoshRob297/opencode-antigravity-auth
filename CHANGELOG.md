@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.9.25
+
+### Fixed
+
+- **`Interactions step.stop without step.start` abortaba sesiones enteras.** El
+  traductor de `cloudCodeSseToInteractionsSse` mantenia abiertos a la vez un paso
+  `thought` y un paso `model_output`, y ademas arrancaba un `function_call` en el
+  mismo indice sin cerrar el pensamiento previo. OpenCode 2.4.4 indexa los pasos
+  abiertos y descarta el turno completo en cuanto llega un `step.stop` cuyo indice
+  nunca se abrio (o ya se cerro), asi que cualquier respuesta con pensamiento
+  seguido de texto o de una llamada a herramienta moria con
+  `AI.Error.InvalidProviderOutput`. Ahora solo hay un paso de streaming abierto por
+  vez: `closeThought()`/`closeText()` cierran el paso vigente antes de abrir el
+  siguiente y cada indice se detiene una sola vez.
+
 ## 2.9.24
 
 ### Fixed

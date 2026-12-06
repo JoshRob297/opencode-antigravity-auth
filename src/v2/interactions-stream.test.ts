@@ -135,6 +135,89 @@ describe("cloudCodeSseToInteractionsSse", () => {
   });
 });
 
+describe("step lifecycle invariants", () => {
+  /**
+   * OpenCode's Interactions parser keys open steps by index and throws
+   * `Interactions step.stop without step.start` as soon as a stop arrives for
+   * an index that was never started (or already stopped). Cloud Code sends
+   * thoughts, text and function calls interleaved, so the translator must
+   * close the open step before opening the next one.
+   */
+  function assertBalanced(sse: string): void {
+    const open = new Set<number>();
+    for (const frame of frames(sse)) {
+      if (frame.event_type === "step.start") {
+        expect(open.has(frame.index)).toBe(false);
+        open.add(frame.index);
+      } else if (frame.event_type === "step.stop") {
+        expect(open.has(frame.index)).toBe(true);
+        open.delete(frame.index);
+      }
+    }
+    expect([...open]).toEqual([]);
+  }
+
+  it("closes a thought step before a function call opens", () => {
+    const body = cloudSse({
+      response: {
+        candidates: [
+          {
+            content: {
+              parts: [
+                { thought: true, text: "pensando" },
+                { functionCall: { name: "read", args: { path: "f.txt" } } },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    const out = cloudCodeSseToInteractionsSse(body, { interactionId: "i1" });
+    assertBalanced(out);
+    const types = frames(out)
+      .filter((f) => f.event_type === "step.start")
+      .map((f) => f.step?.type);
+    expect(types).toEqual(["thought", "function_call"]);
+  });
+
+  it("closes a thought step before model output opens", () => {
+    const body = cloudSse({
+      response: {
+        candidates: [
+          { content: { parts: [{ thought: true, text: "pienso" }] } },
+          { content: { parts: [{ text: "Hola." }] }, finishReason: "STOP" },
+        ],
+      },
+    });
+    assertBalanced(cloudCodeSseToInteractionsSse(body, { interactionId: "i1" }));
+  });
+
+  it("closes model output before a thought step resumes", () => {
+    const body = cloudSse({
+      response: {
+        candidates: [
+          { content: { parts: [{ text: "Hola." }, { thought: true, text: "otra vez" }] } },
+        ],
+      },
+    });
+    assertBalanced(cloudCodeSseToInteractionsSse(body, { interactionId: "i1" }));
+  });
+
+  it("does not stop a thought step twice when a signature closes it", () => {
+    const body = cloudSse({
+      response: {
+        candidates: [{ content: { parts: [{ thought: true, text: "pienso", thoughtSignature: "sig" }] } }],
+        finishReason: "STOP",
+      },
+    });
+    assertBalanced(cloudCodeSseToInteractionsSse(body, { interactionId: "i1" }));
+  });
+
+  it("keeps text plus trailing signature balanced", () => {
+    assertBalanced(cloudCodeSseToInteractionsSse(textBody, { interactionId: "i1" }));
+  });
+});
+
 describe("isInteractionsRequest", () => {
   it("detects the Interactions endpoint and nothing else", () => {
     expect(isInteractionsRequest("https://generativelanguage.googleapis.com/v1beta/interactions")).toBe(true);
