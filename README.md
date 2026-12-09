@@ -23,6 +23,13 @@
 
 ### What this fork changes
 
+| Upstream error / limitation (`NoeFabris` v2.1.2) | Fixed here (`v2.9.26`) |
+|---|---|
+| OpenCode 2.4.4 `403 ACCESS_TOKEN_SCOPE_INSUFFICIENT` on `/v1beta/interactions` | Full `google-interactions` translator (incremental SSE streaming, tools, multimodal parts, thought signatures). |
+| `429 RESOURCE_EXHAUSTED` on OpenCode v2 (`tools.opencode.session_move` / identity prompt filter) | Neutralizes the blocked prompt strings automatically before sending to Cloud Code. |
+| `403 PERMISSION_DENIED` (ToS suspension) misreported as quota exhausted | Detects ToS suspension, persists `suspended`, removes from rotation, and surfaces `SUSPENDED` in quota/stats. |
+| Gemini 4 models missing `thinkingLevel` or returning `404` | Official `agy` CLI signature + `thinkingConfig` + `model_discovery` for Hydrogen, Neon, Carbon, Claude 5.5. |
+
 - **OpenCode v1 and v2 in one entrypoint.** A callable v1 factory plus native v2 `.setup()`, with models, variants, tools and slash commands registered through the v2 registries.
 - **Real Antigravity model catalog (strict `agy` CLI mirror).** The universal core is **Gemini 4 Hydrogen** and **Gemini 3.8 Flash**; the newest models - **Gemini 4 Neon**, **Gemini 4 Carbon** and **Claude Sonnet/Opus 5.5** - are registered by `model_discovery` from `fetchAvailableModels` using `agentModelSorts` whenever an account in the pool holds the grant, matching only what the official `agy` CLI selector exposes and excluding internal monitor/worker/orchestrator ids (`-sonar`, `worker-agy`, `gemini-pro-orchestrator*`). Retired models (Claude 4.6, GPT-OSS 120B, Argon) are not registered.
 - **Official CLI client signature.** Requests present `antigravity/cli/<version> (aidev_client; ...)`, resolved at startup from the CLI auto-updater. Without it the backend answers `404 NOT_FOUND` for the newer Gemini lines - which is also why a stale signature used to look like "preview access not enabled". Version and build id come from one table (`1.5.24` / `cl=1035940972` today); a version whose build id is unknown is ignored instead of pairing a new version with an old `cl`, and `/antigravity-stats` warns when the table is behind the CLI.
