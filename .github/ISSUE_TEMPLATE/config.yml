@@ -6,9 +6,6 @@ contact_links:
   - name: Search Existing Issues
     url: https://github.com/JoshRob297/opencode-antigravity-auth/issues?q=is%3Aissue
     about: Your issue may have already been reported or resolved
-  - name: Discussions
-    url: https://github.com/JoshRob297/opencode-antigravity-auth/discussions
-    about: Ask questions or discuss the plugin with the community
   - name: Google Cloud Support
     url: https://cloud.google.com/support
     about: For Google Cloud account or billing issues, contact Google Cloud directly
