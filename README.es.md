@@ -44,7 +44,7 @@ Permite que OpenCode se autentique contra **Antigravity** (el IDE de Google) ví
 - **Gemini 4 Hydrogen** y **Gemini 3.8 Flash** en todos los planes, más **Gemini 4 Neon**, **Gemini 4 Carbon**, **Gemini 4 Argon** y **Claude Sonnet/Opus 5.5** para las cuentas que tienen el grant (descubiertos por cuenta, no hardcodeados)
 - **Soporte multi-cuenta** — añade varias cuentas de Google y rota automáticamente cuando alguna queda limitada
 - **Normalización de peticiones y feedback limpio** — parámetros optimizados que evitan falsos positivos en tareas de desarrollo; aviso limpio de una línea ante los filtros
-- **Comandos de barra** — `/antigravity-quota` para inspeccionar los límites de doble ventana, y `/antigravity-stats` para métricas locales instantáneas
+- **Comandos de barra** — `/antigravity-quota` para inspeccionar los límites de doble ventana, `/antigravity-stats` para métricas locales instantáneas, y `/antigravity-verify [clear]` para listar los enlaces de verificación de Google o reactivar cuentas tras verificarlas
 - **Tools nativas** — las tools `antigravity_quota`, `antigravity_stats` y `google_search`, registradas directamente en el runtime del agente
 - **Modelos con thinking** — thinking extendido para Claude y Gemini 3, con presupuestos y niveles de thinking configurables
 - **Grounding con Google Search** — activa la búsqueda web para los modelos Gemini (automática o siempre activa)

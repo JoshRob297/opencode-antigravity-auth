@@ -2113,6 +2113,43 @@ describe("AccountManager", () => {
       expect(manager.getAccounts()[0]?.suspendedFamilies).toBeUndefined();
     });
 
+    it("keeps a verification-required account out of rotation and clears it on explicit enable", () => {
+      const stored: AccountStorageV4 = {
+        version: 4,
+        accounts: [
+          {
+            email: "verify@example.com",
+            refreshToken: "rv",
+            addedAt: 1,
+            lastUsed: 0,
+            enabled: true,
+            verificationRequired: true,
+            verificationRequiredReason: "Verify your account to continue.",
+            verificationUrl: "https://accounts.google.com/verify",
+          },
+          { email: "healthy@example.com", refreshToken: "rh", addedAt: 1, lastUsed: 0 },
+        ],
+        activeIndex: 0,
+      };
+
+      const manager = new AccountManager(undefined, stored);
+      expect(manager.getAccounts()[0]?.enabled).toBe(false);
+      expect(manager.getNextForFamily("gemini")?.email).toBe("healthy@example.com");
+      expect(
+        manager.getAllBlockedReasons("gemini").some(
+          (entry) =>
+            entry.reason.includes("verification required") &&
+            entry.reason.includes("https://accounts.google.com/verify"),
+        ),
+      ).toBe(true);
+
+      expect(manager.setAccountEnabled(0, true)).toBe(true);
+      const restored = manager.getAccounts()[0];
+      expect(restored?.enabled).toBe(true);
+      expect(restored?.verificationRequired).toBe(false);
+      expect(restored?.verificationUrl).toBeUndefined();
+    });
+
     it("persists a resolved managed project id on the account parts", () => {
       const stored: AccountStorageV4 = {
         version: 4,
