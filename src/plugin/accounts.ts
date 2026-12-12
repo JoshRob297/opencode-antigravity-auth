@@ -475,10 +475,13 @@ export class AccountManager {
             },
             access: matchesFallback ? authFallback?.access : undefined,
             expires: matchesFallback ? authFallback?.expires : undefined,
-            // A ToS suspension is permanent until the user lifts it explicitly;
-            // a stale `enabled: true` on disk must not put the account back in
-            // rotation.
-            enabled: acc.enabled !== false && acc.suspended !== true,
+            // A ToS suspension or a pending account verification keeps the
+            // account out of rotation until the user lifts it explicitly; a
+            // stale `enabled: true` on disk must not put it back.
+            enabled:
+              acc.enabled !== false &&
+              acc.suspended !== true &&
+              acc.verificationRequired !== true,
             rateLimitResetTimes: acc.rateLimitResetTimes ?? {},
             lastSwitchReason: acc.lastSwitchReason,
             coolingDownUntil: acc.coolingDownUntil,
@@ -987,9 +990,13 @@ export class AccountManager {
     account.enabled = enabled;
 
     // Re-enabling is the user's explicit "try this account again": drop the
-    // suspension mark so the quota report stops calling it suspended.
+    // suspension and verification marks so the account actually re-enters the
+    // rotation instead of staying disabled behind them.
     if (enabled && (account.suspended || account.suspendedFamilies?.length)) {
       this.clearAccountSuspension(accountIndex, false);
+    }
+    if (enabled && account.verificationRequired) {
+      this.clearAccountVerificationRequired(accountIndex, false);
     }
 
     if (!enabled) {
@@ -1276,7 +1283,7 @@ export class AccountManager {
         const reasonStr = a.suspended
           ? `suspended (${a.suspendedReason || "terms of service violation"})`
           : a.verificationRequired
-            ? `verification required (${a.verificationRequiredReason || "visit accounts.google.com"})`
+            ? `verification required (${a.verificationRequiredReason || "visit accounts.google.com"})${a.verificationUrl ? ` - verify at ${a.verificationUrl}` : ""}`
             : "account disabled";
         return { email: label, reason: reasonStr, waitMs: null };
       }

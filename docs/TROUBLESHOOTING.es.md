@@ -74,6 +74,22 @@ una versión cuyo build id el plugin no conoce, una nota avisando de que hay que
 actualizar la tabla. Mientras tanto el plugin sigue enviando la última pareja
 válida.
 
+### "Verify your account to continue" (403 en todos los modelos)
+
+Google está pidiendo verificación interactiva de la cuenta. No es cuota, ni rate
+limit, ni un problema de plan: el mismo 403 vuelve para todos los modelos hasta
+que la cuenta se verifique.
+
+Desde 2.9.27 el plugin lo detecta en la ruta v2, deshabilita la cuenta, persiste
+`verificationRequired` + `verificationUrl` y deja de reintentarla (antes se
+contaba como un rate limit de 60s, y por eso la cuenta parecía "limitada" con una
+cuenta regresiva nueva en cada intento).
+
+Solución:
+1. Ejecuta `/antigravity-verify` para listar la cuenta y su URL de verificación.
+2. Abre la URL, inicia sesión con esa cuenta de Google y completa la verificación.
+3. Ejecuta `/antigravity-verify clear` para reactivar la cuenta y reintenta el modelo.
+
 ### Claude responde con bloqueo de seguridad incluso con `safety_level: "none"`
 
 `safety_level` es un control de Gemini y nunca se envía en peticiones a Claude. El backend de Antigravity ignora `safetySettings` en la línea Claude, así que Claude se filtra con el monitor propio del proveedor en la cuenta, y esa decisión no se configura desde el plugin.

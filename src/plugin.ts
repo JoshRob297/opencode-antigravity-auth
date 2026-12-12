@@ -327,7 +327,7 @@ function selectBestVerificationUrl(urls: string[]): string | undefined {
   return unique[0];
 }
 
-function extractVerificationErrorDetails(bodyText: string): {
+export function extractVerificationErrorDetails(bodyText: string): {
   validationRequired: boolean;
   message?: string;
   verifyUrl?: string;

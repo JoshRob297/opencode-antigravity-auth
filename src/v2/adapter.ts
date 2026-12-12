@@ -12,7 +12,7 @@ import { loadAccounts, updateAccountsStorage, type ModelFamily } from "../plugin
 import { AccountManager, computeSoftQuotaCacheTtlMs, resolveQuotaGroup } from "../plugin/accounts";
 import { refreshAccessToken } from "../plugin/token";
 import { formatRefreshParts, parseRefreshParts, accessTokenExpired } from "../plugin/auth";
-import { persistAccountPool, extractToSSuspensionReason, extractSuspendedFamily } from "../plugin";
+import { persistAccountPool, extractToSSuspensionReason, extractSuspendedFamily, extractVerificationErrorDetails } from "../plugin";
 import { authorizeAntigravity, exchangeAntigravity, type AntigravityTokenExchangeResult } from "../antigravity/oauth";
 import { ensureProjectContext } from "../plugin/project";
 import { resolveCachedAuth } from "../plugin/cache";
@@ -113,6 +113,18 @@ function resolveFamilyFromRequest(url: string, bodyText: string): { family: Mode
 export function isModelNotInPlan(message: string | undefined): boolean {
   if (!message) return false;
   return /MODEL_NOT_IN_PLAN|not in your plan/i.test(message);
+}
+
+/**
+ * True when a 403 message asks the user to verify the Google account.
+ *
+ * This is neither quota nor plan: the account stays blocked for every model
+ * until the interactive verification completes, so it must not be marked as a
+ * rate limit (which used to renew a 60s cooldown on each attempt).
+ */
+export function isVerificationRequiredMessage(message: string | undefined): boolean {
+  if (!message) return false;
+  return /verify your account|validation_required|account verification/i.test(message);
 }
 
 // Shared AccountManager so in-memory quota cache survives between requests.
@@ -537,6 +549,29 @@ async function performSearch(
  * Persists a ToS suspension detected on the v2 response path, mirroring what the
  * v1 handler writes so both entrypoints share one on-disk state.
  */
+/**
+ * Persists a Google "Verify your account" block in the v2 path. The account is
+ * disabled and out of rotation until the user completes verification; retrying
+ * it only produces another 403.
+ */
+async function persistVerificationRequired(
+  accountIndex: number,
+  reason: string,
+  verifyUrl?: string,
+): Promise<void> {
+  await updateAccountsStorage((current) => {
+    const target = current.accounts[accountIndex];
+    if (!target) return;
+    target.verificationRequired = true;
+    target.verificationRequiredAt ??= Date.now();
+    target.verificationRequiredReason = reason;
+    if (verifyUrl) target.verificationUrl = verifyUrl;
+    target.enabled = false;
+  }).catch((error) => {
+    log.warn(`[v2 routing] Could not persist verification requirement: ${String(error)}`);
+  });
+}
+
 async function persistSuspension(
   accountIndex: number,
   reason: string,
@@ -976,6 +1011,9 @@ export async function setupV2(context: V2Context): Promise<CleanupFunction | voi
       // attempt per request. Read the body once, here, where the response is
       // still a clone away from the stream.
       let suspension: { reason: string; family?: "claude" | "gemini" } | null = null;
+      // Google's "Verify your account to continue" is a 403 that no retry or
+      // cooldown clears: the account needs the user to complete verification.
+      let verification: { reason: string; verifyUrl?: string } | null = null;
       // A 403 that says "not in your plan" is also permanent, but for this model
       // only: the account is healthy and keeps serving the models it does have.
       let planExcluded = false;
@@ -990,7 +1028,15 @@ export async function setupV2(context: V2Context): Promise<CleanupFunction | voi
         if (reason) {
           suspension = { reason, family: extractSuspendedFamily(errorText) };
         } else {
-          planExcluded = isModelNotInPlan(errorText);
+          const verificationDetails = extractVerificationErrorDetails(errorText);
+          if (verificationDetails.validationRequired) {
+            verification = {
+              reason: verificationDetails.message ?? "Google requires account verification.",
+              verifyUrl: verificationDetails.verifyUrl,
+            };
+          } else {
+            planExcluded = isModelNotInPlan(errorText);
+          }
         }
       }
 
@@ -1003,7 +1049,7 @@ export async function setupV2(context: V2Context): Promise<CleanupFunction | voi
           const status = event.response?.status;
           if (event.response?.ok) {
             stats.recordSuccess(entry.email);
-          } else if (suspension) {
+          } else if (suspension || verification) {
             stats.recordError(entry.email);
           } else if (status === 429 || status === 403) {
             stats.recordRateLimit(entry.email);
@@ -1054,6 +1100,7 @@ export async function setupV2(context: V2Context): Promise<CleanupFunction | voi
         event.response &&
         (event.response.status === 429 || event.response.status === 403) &&
         !suspension &&
+        !verification &&
         !planExcluded;
       // A 404 on a model the pool *does* serve elsewhere is an entitlement miss,
       // not a quota event: rotate the account without putting it on cooldown.
@@ -1075,6 +1122,28 @@ export async function setupV2(context: V2Context): Promise<CleanupFunction | voi
               if (snap) {
                 snap.modelCatalog = undefined;
               }
+            }
+          } else if (verification) {
+            mgr.markAccountVerificationRequired(
+              meta.accountIndex,
+              verification.reason,
+              verification.verifyUrl,
+            );
+            await persistVerificationRequired(
+              meta.accountIndex,
+              verification.reason,
+              verification.verifyUrl,
+            );
+            log.warn(
+              `[v2 routing] Verification required on idx=${meta.accountIndex}: ${verification.reason}` +
+                (verification.verifyUrl ? ` (${verification.verifyUrl})` : ""),
+            );
+            if (!process.env.VITEST) {
+              await updateAccountsStorage((current) => {
+                if (current.accounts.length <= 1) return;
+                const nextIdx = (meta.accountIndex + 1) % current.accounts.length;
+                current.activeIndex = nextIdx;
+              }).catch(() => {});
             }
           } else if (suspension) {
             mgr.markAccountSuspended(
@@ -1327,7 +1396,13 @@ export async function setupV2(context: V2Context): Promise<CleanupFunction | voi
         // request for the same model family lands on the healthy account.
         mgr = await getSharedAccountManager();
         const planExcluded = isModelNotInPlan(message);
-        if (planExcluded) {
+        const verificationRequired = isVerificationRequiredMessage(message);
+        if (verificationRequired) {
+          // The account is disabled by the response hook; waiting cannot clear a
+          // verification prompt and a 60s cooldown only renews the false "rate
+          // limit" report on every attempt.
+          log.info(`[v2 routing] ${meta?.modelName ?? "model"} needs account verification; rotating without cooldown`);
+        } else if (planExcluded) {
           // The account is healthy; only this model is outside its plan. There is
           // nothing to wait for, so advance the cursor without a cooldown that
           // every retry would renew.
@@ -1736,6 +1811,58 @@ export async function setupV2(context: V2Context): Promise<CleanupFunction | voi
             const storage = await loadAccounts();
             const activeAcc = storage?.accounts?.[storage.activeIndex]?.email;
             await deliver(sessionID, EngineStatsManager.getInstance().formatStatsReport(activeAcc), delivery);
+          } catch (error) {
+            await deliver(sessionID, `Error: ${error instanceof Error ? error.message : String(error)}`, delivery);
+          }
+        },
+      });
+
+      editor.add({
+        name: "antigravity-verify",
+        description: "List accounts blocked by Google verification and their URL; use '/antigravity-verify clear' after verifying to re-enable them",
+        execute: async ({ sessionID, prompt, delivery }) => {
+          try {
+            const args = typeof prompt === "string" ? prompt.trim().toLowerCase() : "";
+            const clear = args.includes("clear");
+            const storage = await loadAccounts();
+            const pending = (storage?.accounts ?? []).filter((a) => a.verificationRequired);
+            if (pending.length === 0) {
+              await deliver(sessionID, "No hay cuentas pendientes de verificación.", delivery);
+              return;
+            }
+
+            if (clear) {
+              await updateAccountsStorage((current) => {
+                for (const account of current.accounts) {
+                  if (!account.verificationRequired) continue;
+                  account.verificationRequired = undefined;
+                  account.verificationRequiredAt = undefined;
+                  account.verificationRequiredReason = undefined;
+                  account.verificationUrl = undefined;
+                  account.enabled = true;
+                }
+              });
+              // Drop the in-memory manager so the next request reloads the
+              // cleared accounts from disk instead of writing its stale state back.
+              sharedAccountManagerPromise = null;
+              await deliver(
+                sessionID,
+                `Re-habilitadas ${pending.length} cuenta(s). Si la verificación ya se completó, el siguiente request funcionará; si no, Google volverá a bloquearlas.`,
+                delivery,
+              );
+              return;
+            }
+
+            const lines = pending.map(
+              (a) =>
+                `• ${a.email ?? "cuenta"}: ${a.verificationRequiredReason ?? "verificación requerida"}` +
+                (a.verificationUrl ? `\n  ${a.verificationUrl}` : ""),
+            );
+            await deliver(
+              sessionID,
+              `Cuentas que necesitan verificación (${pending.length}):\n${lines.join("\n")}\n\nCompleta la verificación en el navegador y ejecuta /antigravity-verify clear.`,
+              delivery,
+            );
           } catch (error) {
             await deliver(sessionID, `Error: ${error instanceof Error ? error.message : String(error)}`, delivery);
           }

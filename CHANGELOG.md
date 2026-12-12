@@ -1,5 +1,33 @@
 # Changelog
 
+## 2.9.27
+
+### Fixed
+
+- **Un 403 "Verify your account to continue" se contaba como rate limit en v2.** El adaptador
+  solo manejaba suspensions ToS y `MODEL_NOT_IN_PLAN`; la verificacion caia en el camino generico
+  de 403, ponia un cooldown de 60s y cada reintento lo renovaba. El usuario veia la cuenta como
+  "rate-limited" con una cuenta regresiva nueva aunque el problema fuera verificacion. Ahora el
+  adaptador detecta el 403, persiste `verificationRequired` / `verificationRequiredReason` /
+  `verificationUrl`, deshabilita la cuenta, registra un error (no un 429) y rota sin cooldown.
+  (Medido 2026-12-12: `joshuaadair.hr` respondia 403 "Verify your account to continue" en todos
+  los modelos.)
+- **Una cuenta pendiente de verificacion seguia elegible si el archivo decia `enabled: true`.** El
+  constructor del `AccountManager` ahora la saca de rotacion igual que una suspension, y
+  re-habilitarla explicitamente limpia la marca.
+- **El motivo bloqueado no mostraba la URL de verificacion.** `getAllBlockedReasons` ahora incluye
+  el `verificationUrl` guardado, y el nuevo comando `/antigravity-verify` lista las cuentas
+  pendientes y sus enlaces. `/antigravity-verify clear` las reactiva despues de verificar.
+
+### Verified
+
+- `joshuaadair.hr` (403 de verificacion en todos los modelos) paso a `enabled=false` +
+  `verificationRequired=true` con su URL guardada, sin renovar el cooldown de 60s.
+- `florecitadelcampo.gtz` sigue sirviendo `gemini-4-hydrogen` y `gemini-3.8-flash` con HTTP 200;
+  `gemini-4-neon` ya no se ofrece porque la unica cuenta con ese id esta bloqueada y el plan
+  responde `MODEL_NOT_IN_PLAN`.
+- Tests: 56 suites, 1,330 pass, 25 todo.
+
 ## 2.9.26
 
 ### Fixed

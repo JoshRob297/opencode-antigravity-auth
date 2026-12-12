@@ -70,6 +70,22 @@ If it happens on the latest release, check `/antigravity-stats`: it prints
 version whose build id the plugin does not know, a note saying the table needs
 updating. Until then the plugin keeps sending the last known-good pair.
 
+### "Verify your account to continue" (403 on every model)
+
+Google is asking for interactive account verification. This is not quota, not a
+rate limit and not a plan problem: the same 403 comes back for every model until
+the account is verified.
+
+Since 2.9.27 the plugin detects it in the v2 path, disables the account, persists
+`verificationRequired` + `verificationUrl`, and stops retrying it (it used to be
+counted as a 60s rate limit, which is why the account looked "rate-limited" with a
+fresh countdown on every attempt).
+
+Fix:
+1. Run `/antigravity-verify` to list the account and its verification URL.
+2. Open the URL, sign in with that Google account, and complete verification.
+3. Run `/antigravity-verify clear` to re-enable the account, then retry the model.
+
 ### Claude answers with a safety block even with `safety_level: "none"`
 
 `safety_level` is a Gemini control and is never sent on Claude requests. The Antigravity backend ignores `safetySettings` for the Claude line, so Claude is filtered by the provider's own monitor on the account, and that decision cannot be configured from the plugin.

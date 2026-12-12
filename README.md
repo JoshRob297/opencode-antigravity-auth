@@ -50,7 +50,7 @@ Enable OpenCode to authenticate against **Antigravity** (Google's IDE) via OAuth
 - **Gemini 4 Hydrogen** and **Gemini 3.8 Flash** on every plan, plus **Gemini 4 Neon**, **Gemini 4 Carbon** and **Claude Sonnet/Opus 5.5** for the accounts that are granted them (discovered per account, not hardcoded)
 - **Multi-account support** — add multiple Google accounts, auto-rotates when rate-limited
 - **Request Normalization & Clean Feedback** — optimized parameters prevent false-positives on development tasks; clean one-line message on filter notices
-- **Slash Commands** — `/antigravity-quota` to inspect dual-window limits, and `/antigravity-stats` for instant local metrics
+- **Slash Commands** — `/antigravity-quota` to inspect dual-window limits, `/antigravity-stats` for instant local metrics, and `/antigravity-verify [clear]` to list Google verification URLs or re-enable accounts after verifying
 - **Native Tools** — `antigravity_quota`, `antigravity_stats`, and `google_search` tools registered directly in the agent runtime
 - **Thinking models** — extended thinking for Claude and Gemini 3 with configurable budgets / thinking levels
 - **Google Search grounding** — enable web search for Gemini models (auto or always-on)

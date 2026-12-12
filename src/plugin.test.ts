@@ -126,7 +126,7 @@ vi.mock("./plugin/stats", () => ({
   },
 }));
 
-import { createAntigravityPlugin, verifyAccountAccess, extractToSSuspensionReason, extractSuspendedFamily } from "./plugin";
+import { createAntigravityPlugin, verifyAccountAccess, extractToSSuspensionReason, extractSuspendedFamily, extractVerificationErrorDetails } from "./plugin";
 
 function createMockClient() {
   return {
@@ -308,6 +308,44 @@ describe("extractToSSuspensionReason", () => {
     });
 
     expect(extractToSSuspensionReason(body)).toBeUndefined();
+  });
+});
+
+describe("extractVerificationErrorDetails", () => {
+  it("recognizes Google's verification 403 and keeps the verification URL", () => {
+    const body = JSON.stringify({
+      error: {
+        code: 403,
+        message: "Verify your account to continue.",
+        status: "PERMISSION_DENIED",
+        details: [
+          {
+            "@type": "type.googleapis.com/google.rpc.Help",
+            links: [
+              {
+                description: "Verify your account",
+                url: "https://accounts.google.com/v3/signin/continue?continue=https://developers.google.com/gemini-code-assist/auth/auth_success_gemini",
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    const details = extractVerificationErrorDetails(body);
+    expect(details.validationRequired).toBe(true);
+    expect(details.verifyUrl).toContain("accounts.google.com");
+  });
+
+  it("does not read an account-wide ToS suspension as verification", () => {
+    const body = JSON.stringify({
+      error: {
+        code: 403,
+        message: "This service has been disabled in this account for violation of Terms of Service.",
+      },
+    });
+
+    expect(extractVerificationErrorDetails(body).validationRequired).toBe(false);
   });
 });
 

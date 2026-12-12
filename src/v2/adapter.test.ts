@@ -1,5 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
-import { isModelNotInPlan, setupV2, type V2Context } from "./adapter";
+import { isModelNotInPlan, isVerificationRequiredMessage, setupV2, type V2Context } from "./adapter";
+
+describe("v2 error classification", () => {
+  it("separates verification from plan and quota errors", () => {
+    expect(isVerificationRequiredMessage("Verify your account to continue.")).toBe(true);
+    expect(isVerificationRequiredMessage("VALIDATION_REQUIRED")).toBe(true);
+    expect(isVerificationRequiredMessage("MODEL_NOT_IN_PLAN: Gemini 4 Neon available in Pro and above plans")).toBe(false);
+    expect(isVerificationRequiredMessage("Individual quota reached")).toBe(false);
+    expect(isModelNotInPlan("MODEL_NOT_IN_PLAN: Gemini 4 Neon available in Pro and above plans")).toBe(true);
+    expect(isModelNotInPlan("Verify your account to continue.")).toBe(false);
+  });
+});
 
 describe("OpenCode v2 Adapter", () => {
   it(
