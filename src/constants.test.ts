@@ -14,11 +14,11 @@ import {
 } from "./constants.ts";
 
 describe("CLI client signature", () => {
-  it("ships the version and build id agy 1.5.24 reports", () => {
-    expect(ANTIGRAVITY_CLI_VERSION_FALLBACK).toBe("1.5.24");
-    expect(getAntigravityCliBuild()).toBe("1035940972");
+  it("ships the version and build id agy 1.5.30 reports", () => {
+    expect(ANTIGRAVITY_CLI_VERSION_FALLBACK).toBe("1.5.30");
+    expect(getAntigravityCliBuild()).toBe("1042669935");
     expect(getAntigravityCliUserAgent()).toBe(
-      "antigravity/cli/1.5.24 (aidev_client; os_type=linux; arch=amd64; cl=1035940972; auth_method=consumer)",
+      "antigravity/cli/1.5.30 (aidev_client; os_type=linux; arch=amd64; cl=1042669935; auth_method=consumer)",
     );
   });
 
