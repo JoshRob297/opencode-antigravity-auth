@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.9.29 — final release (archived)
+
+**This is the last release. The project is archived and not recommended for use.**
+
+### Why
+
+- Google suspended, banned, or forced interactive verification on the accounts used through
+  this proxy. Measured across the testing pool: `joshuaadair.hr` was suspended on 2026-11-25
+  (later reinstated) and forced verification on 2026-12-12; `hrjoces22` was suspended on
+  2026-12-04 and never reinstated; only `florecitadelcampo.gtz` stayed clean.
+- Using an unofficial proxy for Antigravity violates Google's Terms of Service, and the
+  enforcement is account-level. A signature that matches `agy` lowers the fingerprint, but it
+  cannot make the traffic indistinguishable from a human using the official client.
+- Google now offers Antigravity models through **Ultra plans in OpenCode**, and an official
+  integration is expected. Keeping a competing proxy in the loop only adds risk.
+
+### What remains
+
+- The code, docs and release artifacts stay public as a reference: the client contract, the
+  Cloud Code request shape, the quota buckets, and the failure modes (ToS suspension,
+  verification, `MODEL_NOT_IN_PLAN`, entitlement placeholders) are documented.
+- No further releases, fixes, issues or pull requests.
+
 ## 2.9.28
 
 ### Changed

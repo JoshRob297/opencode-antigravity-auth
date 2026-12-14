@@ -1,7 +1,7 @@
 {
   "name": "opencode-antigravity-auth",
-  "version": "2.9.28",
-  "description": "Google Antigravity IDE OAuth auth plugin for OpenCode v2 - access Gemini 4 Argon, 3.8 Flash, and Claude models using Google credentials",
+  "version": "2.9.29",
+  "description": "Google Antigravity IDE OAuth auth plugin for OpenCode v2 - access Gemini 4 Argon, 3.8 Flash, and Claude models using Google credentials (archived; not recommended for use)",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "type": "module",
