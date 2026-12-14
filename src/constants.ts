@@ -90,7 +90,7 @@ export function setAntigravityVersion(version: string): void {
  * signature that the backend requires for Gemini 3.7/3.8 Flash. Kept current by
  * `initAntigravityCliVersion()`; see docs/ANTIGRAVITY_API_SPEC.md.
  */
-export const ANTIGRAVITY_CLI_VERSION_FALLBACK = "1.5.24";
+export const ANTIGRAVITY_CLI_VERSION_FALLBACK = "1.5.30";
 
 /**
  * Build id (`cl`) reported by each CLI version in its client signature.
@@ -107,6 +107,7 @@ const ANTIGRAVITY_CLI_BUILDS: Record<string, string> = {
   // 1.5.19+ build ids were read off a live authenticated request: the `cl` in the
   // User-Agent is not the number in the release artifact path
   // (`1.5.24-5270640559783936` ships `cl=1035940972`).
+  "1.5.30": "1042669935",
   "1.5.24": "1035940972",
   "1.5.22": "1034017464",
   "1.5.18": "1030252320",

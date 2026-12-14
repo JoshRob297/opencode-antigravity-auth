@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.9.28
+
+### Changed
+
+- **Firma del CLI actualizada a agy 1.5.30.** El auto-updater publica `1.5.30` y el binario
+  local ya la reporta con `cl=1042669935` (leido de una peticion autenticada real). El plugin
+  emite ahora esa pareja; las anteriores (`1.5.24`, `1.5.22`, `1.5.18`...) quedan como respaldo.
+  Tambien se verifico que 1.5.30 sigue enviando `thinkingLevel` en mayusculas y `xhigh` como
+  `100`, que el plugin ya replicaba desde 2.9.24.
+
+### Verified
+
+- Captura viva de agy 1.5.30: UA `antigravity/cli/1.5.30 (... cl=1042669935 ...)`, modelo
+  `gemini-4-neon-medium`, `thinkingConfig` con enum en mayusculas.
+- Peticiones vivas con la firma nueva: `gemini-4-neon` -> HTTP 200 (`modelVersion:
+  gemini-4-neon`) en `joshuaadair.hr`; Hydrogen y 3.8 Flash siguen en 200 en
+  `florecitadelcampo.gtz`.
+
 ## 2.9.27
 
 ### Fixed
