@@ -1,6 +1,20 @@
-# Antigravity Auth — Reloaded
+# Antigravity Auth — Archivado
 
 **Plugin de OAuth de Antigravity para OpenCode.** Continuación del proyecto de [NoeFabris](https://github.com/NoeFabris/opencode-antigravity-auth), que quedó parado: el mismo plugin, mantenido de verdad.
+
+> [!WARNING]
+> **ARCHIVADO el 2026-12-14. No recomendado para uso.**
+>
+> Este plugin ya no se mantiene. Google suspendió, baneó o forzó verificación interactiva de
+> forma repetida en cuentas usadas a través de este proxy (Términos de Servicio), y el riesgo
+> es a nivel de cuenta, no teórico: dos de las tres cuentas usadas en pruebas quedaron
+> bloqueadas en distintos momentos.
+>
+> Google ya ofrece los modelos de Antigravity mediante **planes Ultra en OpenCode**, y se
+> espera una integración oficial. Usa el proveedor oficial en vez de este proxy.
+>
+> El repositorio queda público como referencia (y porque documenta el contrato de la API y los
+> modos de fallo), pero es de solo lectura: no se aceptan issues, PRs ni releases.
 
 [English](README.md) | **Español**
 
